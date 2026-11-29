@@ -15,13 +15,15 @@ flutter run
 
 AUCTE uses email/password sign-in. A hospital or clinic submits an application with organization details, authorized-person credentials, and at least one Registration Certificate. The Firebase Authentication identity can submit the application, and the server requires approved status before opening the clinical workspace. Registration requests and certificate metadata live in Firestore. Certificates live in private Cloud Storage. The existing patient and encounter data remains on-device.
 
-### Deploy to the dedicated AUCTE Firebase project
+### Connect a fresh Firebase project
+
+The Android build reads the project ID from `android/app/google-services.json`. Replace any old local copy with the file from your new Firebase project. The file is ignored by Git. Use the new project's **Project ID** from Firebase Project settings in place of `NEW_PROJECT_ID` below.
 
 1. Enable Email/Password in Authentication and disable Google. Create a default Cloud Firestore database and a default Cloud Storage bucket. Confirm the project supports Cloud Functions and Cloud Storage billing. Use the dedicated AUCTE project because the supplied deny-by-default rules close all direct client access to that project's Firestore and Storage.
 2. Confirm the bucket has public access prevention enabled and has no public IAM members. The Cloud Functions runtime service account needs appropriate Firebase Authentication, Firestore, and Storage IAM access. Restrict administrator permissions and keep service-account credentials outside this repository.
-3. Install Node.js 22 and the Firebase CLI. Run `npm --prefix functions install`, then `firebase deploy --project aucte-b89ad --only functions,firestore:rules,storage`.
+3. Install Node.js 22 and the Firebase CLI. Run `npm --prefix functions install`, then `firebase deploy --project NEW_PROJECT_ID --only functions,firestore:rules,storage`.
 4. Place the matching Firebase Android configuration for `in.gov.ayush.aucte` in `android/app/google-services.json`. Rebuild Android after running `flutter pub get`.
-5. Create a dedicated email/password user in Firebase Authentication for the first super admin. From a privileged workstation with Application Default Credentials for the project, run `node functions/provision-admin.js aucte-b89ad ADMIN_EMAIL`. Sign in from the Super Admin login screen. There is no public super-admin registration.
+5. Create a dedicated email/password user in Firebase Authentication for the first super admin. From a privileged workstation, run `gcloud auth application-default login` using an account authorized to manage Firebase Authentication in the new project. Then run `node functions/provision-admin.js NEW_PROJECT_ID ADMIN_EMAIL`. Sign in from the Super Admin login screen. There is no public super-admin registration.
 
 ### Exercise the approval workflow
 
