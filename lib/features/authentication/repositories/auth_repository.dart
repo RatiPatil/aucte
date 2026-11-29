@@ -25,7 +25,5 @@ abstract class AuthRepository {
     required bool rememberMe,
   });
 
-  Future<PractitionerModel> signInWithGoogle();
-
   Future<void> logout();
 }

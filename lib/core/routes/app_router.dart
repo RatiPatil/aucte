@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../features/authentication/screens/login_screen.dart';
+import '../../features/authentication/screens/registration_screen.dart';
+import '../../features/authentication/screens/admin_dashboard_screen.dart';
+import '../../features/authentication/repositories/firebase_auth_repository.dart';
 import '../../features/consent/screens/consent_screen.dart';
 import '../../features/encounters/screens/encounter_screen.dart';
 import '../../features/fhir_records/screens/fhir_preview_screen.dart';
@@ -16,6 +19,19 @@ import 'app_routes.dart';
 
 abstract final class AppRouter {
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
+    final session = FirebaseAuthRepository.instance;
+    if (settings.name == AppRoutes.adminDashboard) {
+      return _fadeRoute(
+        session.isSuperAdmin ? const AdminDashboardScreen() : const LoginScreen(admin: true),
+        settings,
+      );
+    }
+    if (!const {
+      AppRoutes.splash, AppRoutes.onboarding, AppRoutes.login,
+      AppRoutes.adminLogin, AppRoutes.register,
+    }.contains(settings.name) && session.getCurrentPractitioner() == null) {
+      return _fadeRoute(const LoginScreen(), settings);
+    }
     switch (settings.name) {
       case AppRoutes.splash:
         return _fadeRoute(const SplashScreen(), settings);
@@ -26,8 +42,11 @@ abstract final class AppRouter {
       case AppRoutes.login:
         return _fadeRoute(const LoginScreen(), settings);
 
+      case AppRoutes.adminLogin:
+        return _fadeRoute(const LoginScreen(admin: true), settings);
+
       case AppRoutes.register:
-        return _fadeRoute(const LoginScreen(), settings);
+        return _slideRoute(const RegistrationScreen(), settings);
 
       case AppRoutes.dashboard:
         return _fadeRoute(const MainShellScreen(initialIndex: 0), settings);

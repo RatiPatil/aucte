@@ -20,7 +20,7 @@ class LocalAuthRepository implements AuthRepository {
     if (isDemoSession) return '${key}_demo';
     final project = _storage.getString(StorageKeys.authProject);
     final practitioner = getCurrentPractitioner();
-    if (project != null && practitioner?.provider == 'google') {
+    if (project != null && practitioner?.provider == 'hospital') {
       return '${key}_${project}_${practitioner!.id}';
     }
     return key;
@@ -193,16 +193,6 @@ class LocalAuthRepository implements AuthRepository {
     }
   }
 
-  @override
-  Future<PractitionerModel> signInWithGoogle() async {
-    // Google Sign-In requires Firebase Auth and cannot be handled locally.
-    // This path should never be reached in a properly configured environment.
-    throw Exception(
-      'Google Sign-In requires an internet connection and a configured '
-      'Firebase project. Please ensure you are connected to the internet '
-      'and try again.',
-    );
-  }
 
   @override
   Future<void> logout() async {
