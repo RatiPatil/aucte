@@ -13,23 +13,23 @@ flutter run
 
 ## Hospital and Super Admin access
 
-AUCTE uses email/password sign-in. A hospital or clinic submits an application with organization details, authorized-person credentials, and at least one Registration Certificate. The Firebase Authentication identity can submit the application, and the server requires approved status before opening the clinical workspace. Registration requests and certificate metadata live in Firestore. Certificates live in private Cloud Storage. The existing patient and encounter data remains on-device.
+AUCTE uses email/password sign-in. A hospital or clinic submits an application with organization details and authorized-person credentials. The Firebase Authentication identity can submit the application, and the server requires approved status before opening the clinical workspace. Registration requests live in Firestore. The existing patient and encounter data remains on-device.
 
 ### Connect a fresh Firebase project
 
 The Android build reads the project ID from `android/app/google-services.json`. Replace any old local copy with the file from your new Firebase project. The file is ignored by Git. Use the new project's **Project ID** from Firebase Project settings in place of `NEW_PROJECT_ID` below.
 
-1. Enable Email/Password in Authentication and disable Google. Create a default Cloud Firestore database and a default Cloud Storage bucket. Confirm the project supports Cloud Functions and Cloud Storage billing. Use the dedicated AUCTE project because the supplied deny-by-default rules close all direct client access to that project's Firestore and Storage.
-2. Confirm the bucket has public access prevention enabled and has no public IAM members. The Cloud Functions runtime service account needs appropriate Firebase Authentication, Firestore, and Storage IAM access. Restrict administrator permissions and keep service-account credentials outside this repository.
-3. Install Node.js 22 and the Firebase CLI. Run `npm --prefix functions install`, then `firebase deploy --project NEW_PROJECT_ID --only functions,firestore:rules,storage`.
+1. Enable Email/Password in Authentication and disable Google. Create the default Cloud Firestore database in production mode. Cloud Functions deployment requires the Blaze plan. Use the dedicated AUCTE project because the supplied deny-by-default rules close direct client access to Firestore.
+2. The Cloud Functions runtime service account needs appropriate Firebase Authentication and Firestore IAM access. Restrict administrator permissions and keep service-account credentials outside this repository.
+3. Install Node.js 22 and the Firebase CLI. Run `npm --prefix functions install`, then `firebase deploy --project NEW_PROJECT_ID --only functions,firestore:rules`.
 4. Place the matching Firebase Android configuration for `in.gov.ayush.aucte` in `android/app/google-services.json`. Rebuild Android after running `flutter pub get`.
 5. Create a dedicated email/password user in Firebase Authentication for the first super admin. From a privileged workstation, run `gcloud auth application-default login` using an account authorized to manage Firebase Authentication in the new project. Then run `node functions/provision-admin.js NEW_PROJECT_ID ADMIN_EMAIL`. Sign in from the Super Admin login screen. There is no public super-admin registration.
 
 ### Exercise the approval workflow
 
-1. Register a hospital or clinic with a synthetic PDF. Upload the registration certificate and any documentation required by the applicable authority. Legal requirements vary, so the administrator must verify the required documents for that organization and jurisdiction.
+1. Register a hospital or clinic using sample registration and contact details.
 2. Sign in as the applicant and confirm that the pending message appears. A registration number and both email addresses are checked atomically against other submissions. An interrupted submission can be retried with the same email and password.
-3. Sign in as Super Admin. Open the request, preview or download the PDF, and mark it Verified, Not Verified, or Requires Correction. Correction remarks, rejections, and suspensions require a reason. Approve after all uploaded certificates have been verified.
+3. Sign in as Super Admin. Open the request and review the submitted organization and authorized-person details. Approve or reject the request. Rejections and suspensions require a reason.
 4. Sign in again as the applicant and confirm the clinical dashboard opens. Suspend the account and confirm that the next login is refused. Restore it to reenable new sessions.
 5. For the SIH terminology demonstration, use an approved account and a sample patient. Search `Jvara`, select a sample diagnosis, grant consent, generate the FHIR Bundle, and upload it to the configured demo API.
 

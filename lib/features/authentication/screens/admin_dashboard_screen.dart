@@ -1,10 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_pdfview/flutter_pdfview.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../../core/routes/app_routes.dart';
 import '../repositories/firebase_auth_repository.dart';
@@ -148,39 +142,9 @@ class _DetailsState extends State<_Details> {
     }
   }
 
-  Future<void> _pdf(Map<String, dynamic> document, bool preview) => _run(() async {
-    final data = await _repo.call('readCertificate', {
-      'id': _request['id'], 'documentId': document['id'],
-    });
-    final bytes = base64Decode(data['bytes'] as String);
-    final name = data['name'] as String;
-    if (!mounted) return;
-    if (!preview) {
-      await FilePicker.platform.saveFile(
-        fileName: name, type: FileType.custom, allowedExtensions: ['pdf'], bytes: bytes,
-      );
-      return;
-    }
-    final directory = await (await getTemporaryDirectory()).createTemp('aucte-pdf-');
-    try {
-      final file = await File(directory.path + '/certificate.pdf').writeAsBytes(bytes);
-      if (!mounted) return;
-      await Navigator.push<void>(context, MaterialPageRoute(builder: (context) => Scaffold(
-        appBar: AppBar(title: Text(name)),
-        body: PDFView(filePath: file.path, onError: (_) {
-          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('This PDF could not be opened.')),
-          );
-        }),
-      )));
-    } finally {
-      await directory.delete(recursive: true);
-    }
-  });
-
-  Future<void> _review(String action, String label, {String? id, String? verification}) async {
+  Future<void> _review(String action, String label) async {
     final form = GlobalKey<FormState>();
-    final required = action == 'REJECT' || action == 'SUSPEND' || verification == 'REQUIRES_CORRECTION';
+    final required = action == 'REJECT' || action == 'SUSPEND';
     var remark = '';
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(label),
@@ -200,8 +164,6 @@ class _DetailsState extends State<_Details> {
     await _run(() async {
       final response = await _repo.call('reviewRegistration', {
         'id': _request['id'], 'action': action, 'remark': remark,
-        if (id != null) 'documentId': id,
-        if (verification != null) 'verification': verification,
       });
       if (mounted) setState(() => _request = response);
     });
@@ -209,7 +171,6 @@ class _DetailsState extends State<_Details> {
 
   @override
   Widget build(BuildContext context) {
-    final documents = (_request['documents'] as List).cast<Map<String, dynamic>>();
     final status = _request['status'];
     const fields = {
       'id': 'Request ID', 'status': 'Status', 'submittedAt': 'Submitted',
@@ -226,40 +187,10 @@ class _DetailsState extends State<_Details> {
         if (_busy) const LinearProgressIndicator(),
         for (final field in fields.entries)
           ListTile(title: Text(field.value), subtitle: SelectableText(_request[field.key]?.toString() ?? '—')),
-        Text('Certificates', style: Theme.of(context).textTheme.titleLarge),
-        for (final document in documents)
-          Card(child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(document['name'] as String, style: Theme.of(context).textTheme.titleMedium),
-              Text(document['type'] as String),
-              Text('Upload date: ' + (document['uploadedAt'] as String)),
-              Text((document['status'] as String).replaceAll('_', ' ')),
-              if ((document['remark'] as String).isNotEmpty) Text(document['remark'] as String),
-              Wrap(spacing: 8, children: [
-                TextButton(onPressed: _busy ? null : () => _pdf(document, true), child: const Text('Preview PDF')),
-                TextButton(onPressed: _busy ? null : () => _pdf(document, false), child: const Text('Download PDF')),
-                if (status == 'PENDING')
-                  PopupMenuButton<String>(
-                    enabled: !_busy,
-                    tooltip: 'Verify certificate',
-                    onSelected: (value) => _review('CERTIFICATE', 'Update certificate verification',
-                      id: document['id'] as String, verification: value),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'VERIFIED', child: Text('Verified')),
-                      PopupMenuItem(value: 'NOT_VERIFIED', child: Text('Not Verified')),
-                      PopupMenuItem(value: 'REQUIRES_CORRECTION', child: Text('Requires Correction')),
-                    ],
-                    child: const Padding(padding: EdgeInsets.all(12), child: Text('Verify certificate')),
-                  ),
-              ]),
-            ]),
-          )),
         Wrap(spacing: 8, children: [
           if (status == 'PENDING') ...[
             FilledButton(
-              onPressed: _busy || documents.any((doc) => doc['status'] != 'VERIFIED')
-                ? null : () => _review('APPROVE', 'Approve registration'),
+              onPressed: _busy ? null : () => _review('APPROVE', 'Approve registration'),
               child: const Text('Approve request'),
             ),
             OutlinedButton(onPressed: _busy ? null : () => _review('REJECT', 'Reject registration'),

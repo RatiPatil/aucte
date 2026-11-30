@@ -1,17 +1,12 @@
-const {createHash, randomUUID} = require('node:crypto');
+const {createHash} = require('node:crypto');
 const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
-const {getStorage} = require('firebase-admin/storage');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 
 initializeApp();
 const db = getFirestore();
 const requests = db.collection('hospitalRegistrations');
-const types = [
-  'Registration Certificate', 'Clinical Establishment Certificate',
-  'Medical License / Authorization', 'NABH Accreditation', 'Other Government Certificate',
-];
 const endpoint = (handler) => onCall({region: 'asia-south1', timeoutSeconds: 120}, handler);
 
 async function account(call) {
@@ -61,12 +56,11 @@ function requestRef(data) {
 }
 
 function serialize(snapshot) {
-  const data = snapshot.data();
+  const {documents: _legacyDocuments, ...data} = snapshot.data();
   return {
     ...data, id: snapshot.id,
     submittedAt: data.submittedAt?.toDate().toISOString() ?? null,
     updatedAt: data.updatedAt?.toDate().toISOString() ?? null,
-    documents: data.documents.map(({path, ...document}) => document),
   };
 }
 
@@ -109,75 +103,21 @@ exports.submitRegistration = endpoint(async (call) => {
   if (info.website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(info.website)) {
     invalid('Enter a website starting with https:// or http://.');
   }
-  const uploads = data.documents;
-  if (!Array.isArray(uploads) || uploads.length < 1 || uploads.length > 8) {
-    invalid('Upload between 1 and 8 certificates.');
-  }
-  if (!uploads.some((item) => item?.type === types[0])) {
-    invalid('The Hospital / Clinic Registration Certificate is required.');
-  }
-  const timestamp = new Date().toISOString();
-  const attempt = randomUUID();
-  const files = uploads.map((item) => {
-    const type = field(item, 'type', 100);
-    if (!types.includes(type)) invalid('Choose a certificate type.');
-    const name = field(item, 'name', 180);
-    if (/[\/\\\x00-\x1f\x7f]/.test(name) || !/\.pdf$/i.test(name)) {
-      invalid('Upload PDF files with valid file names.');
-    }
-    const encoded = field(item, 'bytes', 6990512);
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4) invalid('Invalid PDF data.');
-    const bytes = Buffer.from(encoded, 'base64');
-    if (bytes.length > 5 * 1024 * 1024 || bytes.length < 16 ||
-        bytes.subarray(0, 5).toString() !== '%PDF-' ||
-        !/%%EOF\s*$/.test(bytes.subarray(-1024).toString('latin1'))) {
-      invalid('Each certificate must be a nonempty PDF of up to 5 MB.');
-    }
-    const id = randomUUID();
-    return {bytes, document: {
-      id, name, type, uploadedAt: timestamp, size: bytes.length,
-      status: 'NOT_VERIFIED', remark: '',
-      path: 'private-registration/' + user.uid + '/' + attempt + '/' + id + '.pdf',
-    }};
-  });
-  if (files.reduce((sum, item) => sum + item.bytes.length, 0) > 15 * 1024 * 1024) {
-    invalid('The combined PDF size must be at most 15 MB.');
-  }
   const normalized = info.registrationNumber.normalize('NFKC').toUpperCase().replace(/[\s-]/g, '');
   if (!/^[A-Z0-9][A-Z0-9/._]*$/.test(normalized)) invalid('Enter a valid registration number.');
   const uniqueValues = new Set(['number:' + normalized,
     'email:' + info.organizationEmail, 'email:' + info.personEmail]);
   const locks = [...uniqueValues].map((key) => db.collection('registrationUniqueness')
     .doc(createHash('sha256').update(key).digest('hex')));
-  const bucket = getStorage().bucket();
-  let committed = false;
-  try {
-    for (const {bytes, document} of files) {
-      await bucket.file(document.path).save(bytes, {
-        resumable: false,
-        metadata: {contentType: 'application/pdf', cacheControl: 'private, no-store'},
-      });
+  await db.runTransaction(async (tx) => {
+    const [registration, ...duplicates] = await tx.getAll(ref, ...locks);
+    if (registration.exists) return;
+    if (duplicates.some((snapshot) => snapshot.exists)) {
+      throw new HttpsError('already-exists', 'That registration number or email is already registered.');
     }
-    committed = await db.runTransaction(async (tx) => {
-      const snapshots = await tx.getAll(ref, ...locks);
-      if (snapshots[0].exists) return false;
-      if (snapshots.slice(1).some((snapshot) => snapshot.exists)) {
-        throw new HttpsError('already-exists', 'That registration number or email is already registered.');
-      }
-      for (const lock of locks) tx.create(lock, {uid: user.uid});
-      tx.create(ref, {...info, status: 'PENDING', documents: files.map((item) => item.document),
-        submittedAt: FieldValue.serverTimestamp()});
-      return true;
-    });
-  } finally {
-    if (!committed) {
-      // Retain referenced files if the commit succeeded but its acknowledgment was lost.
-      const saved = await ref.get();
-      const paths = new Set((saved.data()?.documents ?? []).map((document) => document.path));
-      await Promise.allSettled(files.filter(({document}) => !paths.has(document.path))
-        .map(({document}) => bucket.file(document.path).delete({ignoreNotFound: true})));
-    }
-  }
+    for (const lock of locks) tx.create(lock, {uid: user.uid});
+    tx.create(ref, {...info, status: 'PENDING', submittedAt: FieldValue.serverTimestamp()});
+  });
   return {submitted: true};
 });
 
@@ -193,16 +133,6 @@ exports.listRegistrations = endpoint(async (call) => {
   return {requests: page.docs.map(serialize), next: page.size === 50 ? page.docs.at(-1).id : null};
 });
 
-exports.readCertificate = endpoint(async (call) => {
-  await admin(call);
-  const snapshot = await requestRef(call.data).get();
-  const id = field(call.data, 'documentId', 40);
-  const document = snapshot.data()?.documents.find((item) => item.id === id);
-  if (!document) throw new HttpsError('not-found', 'Certificate not found.');
-  const [bytes] = await getStorage().bucket().file(document.path).download();
-  return {name: document.name, bytes: bytes.toString('base64')};
-});
-
 exports.reviewRegistration = endpoint(async (call) => {
   const reviewer = await admin(call);
   const ref = requestRef(call.data);
@@ -213,37 +143,18 @@ exports.reviewRegistration = endpoint(async (call) => {
     if (!snapshot.exists) throw new HttpsError('not-found', 'Registration not found.');
     const data = snapshot.data();
     const audit = {updatedAt: FieldValue.serverTimestamp(), reviewedBy: reviewer.uid};
-    let changes;
-    if (action === 'CERTIFICATE') {
-      if (data.status !== 'PENDING') invalid('Only pending applications can be edited.');
-      const id = field(call.data, 'documentId', 40);
-      const status = field(call.data, 'verification', 24);
-      if (!['VERIFIED', 'NOT_VERIFIED', 'REQUIRES_CORRECTION'].includes(status)) invalid('Invalid verification status.');
-      if (status === 'REQUIRES_CORRECTION' && !remark) invalid('Explain the correction required.');
-      if (!data.documents.some((document) => document.id === id)) invalid('Certificate not found.');
-      changes = {documents: data.documents.map((document) =>
-        document.id === id ? {...document, status, remark} : document)};
-    } else {
-      const transitions = {
-        APPROVE: {from: 'PENDING', to: 'APPROVED'},
-        REJECT: {from: 'PENDING', to: 'REJECTED'},
-        SUSPEND: {from: 'APPROVED', to: 'SUSPENDED'},
-        RESTORE: {from: 'SUSPENDED', to: 'APPROVED'},
-      };
-      const transition = Object.hasOwn(transitions, action) ? transitions[action] : null;
-      if (!transition || transition.from !== data.status) invalid('This action is unavailable for the current status.');
-      if (action === 'APPROVE' && data.documents.some((item) => item.status !== 'VERIFIED')) {
-        invalid('Verify every uploaded certificate before approval.');
-      }
-      if (['REJECT', 'SUSPEND'].includes(action) && !remark) invalid('Enter a reason.');
-      changes = {status: transition.to, decisionRemark: remark};
-    }
-    tx.update(ref, {...changes, ...audit});
+    const transitions = {
+      APPROVE: {from: 'PENDING', to: 'APPROVED'},
+      REJECT: {from: 'PENDING', to: 'REJECTED'},
+      SUSPEND: {from: 'APPROVED', to: 'SUSPENDED'},
+      RESTORE: {from: 'SUSPENDED', to: 'APPROVED'},
+    };
+    const transition = Object.hasOwn(transitions, action) ? transitions[action] : null;
+    if (!transition || transition.from !== data.status) invalid('This action is unavailable for the current status.');
+    if (['REJECT', 'SUSPEND'].includes(action) && !remark) invalid('Enter a reason.');
+    tx.update(ref, {status: transition.to, decisionRemark: remark, ...audit});
     tx.create(ref.collection('audit').doc(), {
-      action, remark, reviewer: reviewer.uid, at: FieldValue.serverTimestamp(),
-      ...(action === 'CERTIFICATE' ? {
-        documentId: call.data.documentId, verification: call.data.verification,
-      } : {status: changes.status}),
+      action, remark, reviewer: reviewer.uid, status: transition.to, at: FieldValue.serverTimestamp(),
     });
   });
   return serialize(await ref.get());
