@@ -7,10 +7,11 @@ const {onCall, HttpsError} = require('firebase-functions/v2/https');
 initializeApp();
 const db = getFirestore();
 const requests = db.collection('hospitalRegistrations');
+const statuses = ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'];
 const endpoint = (handler) => onCall({region: 'asia-south1', timeoutSeconds: 120}, handler);
 
 async function account(call) {
-  if (!call.auth || call.auth.token.firebase.sign_in_provider !== 'password') {
+  if (!call.auth || call.auth.token.firebase?.sign_in_provider !== 'password') {
     throw new HttpsError('unauthenticated', 'Sign in with email and password.');
   }
   const user = await getAuth().getUser(call.auth.uid);
@@ -49,6 +50,26 @@ function phone(value) {
   return value;
 }
 
+function applicationFiles(data) {
+  const files = data?.attachments ?? [];
+  if (!Array.isArray(files) || files.length > 3) invalid('Attach up to three PDFs.');
+  return files.map((file) => {
+    const name = field(file, 'name', 120);
+    const encoded = field(file, 'bytes', 819200);
+    if (!/^[^/\\\x00-\x1f]+\.pdf$/i.test(name) ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4) {
+      invalid('Upload valid PDF files.');
+    }
+    const bytes = Buffer.from(encoded, 'base64');
+    if (bytes.length < 16 || bytes.length > 600 * 1024 ||
+        !bytes.subarray(0, 8).toString().startsWith('%PDF-') ||
+        !/%%EOF\s*$/.test(bytes.subarray(-1024).toString('latin1'))) {
+      invalid('Each PDF must be valid and at most 600 KB.');
+    }
+    return {name, bytes, size: bytes.length};
+  });
+}
+
 function requestRef(data) {
   const id = field(data, 'id', 128);
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) invalid('Invalid request ID.');
@@ -71,6 +92,7 @@ exports.registrationSession = endpoint(async (call) => {
   return request.exists ? {
     role: 'hospital', status: request.data().status,
     name: request.data().personName, organization: request.data().organization,
+    ...(request.data().status === 'REJECTED' ? {reason: request.data().decisionRemark ?? ''} : {}),
   } : {role: 'hospital', status: 'UNSUBMITTED'};
 });
 
@@ -103,6 +125,7 @@ exports.submitRegistration = endpoint(async (call) => {
   if (info.website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(info.website)) {
     invalid('Enter a website starting with https:// or http://.');
   }
+  const files = applicationFiles(data);
   const normalized = info.registrationNumber.normalize('NFKC').toUpperCase().replace(/[\s-]/g, '');
   if (!/^[A-Z0-9][A-Z0-9/._]*$/.test(normalized)) invalid('Enter a valid registration number.');
   const uniqueValues = new Set(['number:' + normalized,
@@ -116,7 +139,12 @@ exports.submitRegistration = endpoint(async (call) => {
       throw new HttpsError('already-exists', 'That registration number or email is already registered.');
     }
     for (const lock of locks) tx.create(lock, {uid: user.uid});
-    tx.create(ref, {...info, status: 'PENDING', submittedAt: FieldValue.serverTimestamp()});
+    const attachments = files.map(({name, bytes, size}) => {
+      const attachment = ref.collection('attachments').doc();
+      tx.create(attachment, {bytes});
+      return {id: attachment.id, name, size};
+    });
+    tx.create(ref, {...info, attachments, status: 'PENDING', submittedAt: FieldValue.serverTimestamp()});
   });
   return {submitted: true};
 });
@@ -158,4 +186,43 @@ exports.reviewRegistration = endpoint(async (call) => {
     });
   });
   return serialize(await ref.get());
+});
+
+
+exports.adminOverview = endpoint(async (call) => {
+  await admin(call);
+  const [totals, recent, audit] = await Promise.all([
+    Promise.all([requests.count().get(), ...statuses.map((status) =>
+      requests.where('status', '==', status).count().get())]),
+    requests.orderBy('submittedAt', 'desc').limit(8).get(),
+    db.collectionGroup('audit').orderBy('at', 'desc').limit(30).get(),
+  ]);
+  return {
+    counts: Object.fromEntries(['ALL', ...statuses].map((key, index) =>
+      [key, totals[index].data().count])),
+    recent: recent.docs.map(serialize),
+    activities: audit.docs.map((entry) => ({
+      ...entry.data(), at: entry.data().at.toDate().toISOString(),
+      applicationId: entry.ref.parent.parent.id,
+    })),
+  };
+});
+
+exports.registrationHistory = endpoint(async (call) => {
+  await admin(call);
+  const audit = await requestRef(call.data).collection('audit').orderBy('at', 'desc').limit(50).get();
+  return {activities: audit.docs.map((entry) => ({
+    ...entry.data(), at: entry.data().at.toDate().toISOString(),
+  }))};
+});
+
+exports.readRegistrationAttachment = endpoint(async (call) => {
+  await admin(call);
+  const ref = requestRef(call.data);
+  const id = field(call.data, 'attachmentId', 40);
+  if (!/^[A-Za-z0-9]+$/.test(id)) invalid('Invalid attachment ID.');
+  const [request, attachment] = await db.getAll(ref, ref.collection('attachments').doc(id));
+  const metadata = request.data()?.attachments?.find((item) => item.id === id);
+  if (!metadata || !attachment.exists) throw new HttpsError('not-found', 'PDF not found.');
+  return {name: metadata.name, bytes: attachment.data().bytes.toString('base64')};
 });

@@ -57,15 +57,28 @@ class FirebaseAuthRepository {
         'The registration service is unavailable. Contact the administrator.',
       );
     }
-    if (decoded is! Map<String, dynamic>)
+    if (decoded is! Map<String, dynamic>) {
       throw StateError('Invalid response from the registration service.');
+    }
     final error = decoded['error'];
-    if (error is Map)
+    if (error is Map) {
       throw StateError(error['message']?.toString() ?? 'The request failed.');
+    }
     final result = decoded['result'];
-    if (result is! Map<String, dynamic>)
+    if (result is! Map<String, dynamic>) {
       throw StateError('Invalid response from the registration service.');
+    }
     return result;
+  }
+
+  Future<void> resetPassword(String email) async {
+    try {
+      await auth
+          .sendPasswordResetEmail(email: email.trim())
+          .timeout(const Duration(seconds: 20));
+    } on FirebaseAuthException catch (error) {
+      if (error.code != 'user-not-found') rethrow;
+    }
   }
 
   Future<void> login(
@@ -99,21 +112,26 @@ class FirebaseAuthRepository {
   Future<void> _authorize({bool? admin}) async {
     final info = await call('registrationSession', {});
     if (info['role'] == 'superAdmin') {
-      if (admin == false)
+      if (admin == false) {
         throw StateError('Use the Super Admin login for this account.');
+      }
       isSuperAdmin = true;
       return;
     }
-    if (admin == true)
+    if (admin == true) {
       throw StateError('This account does not have Super Admin access.');
+    }
     switch (info['status']) {
       case 'PENDING':
         throw StateError(
           'Your registration request is under review. Please wait for Super Admin approval.',
         );
       case 'REJECTED':
+        final reason = info['reason'] as String? ?? '';
         throw StateError(
-          'Your registration request has been rejected. Please contact the administrator.',
+          reason.isEmpty
+              ? 'Your registration request has been rejected. Please contact the administrator.'
+              : 'Your registration request has been rejected. Reason: $reason',
         );
       case 'SUSPENDED':
         throw StateError(

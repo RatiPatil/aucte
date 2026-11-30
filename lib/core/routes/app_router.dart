@@ -22,14 +22,20 @@ abstract final class AppRouter {
     final session = FirebaseAuthRepository.instance;
     if (settings.name == AppRoutes.adminDashboard) {
       return _fadeRoute(
-        session.isSuperAdmin ? const AdminDashboardScreen() : const LoginScreen(admin: true),
+        session.isSuperAdmin
+            ? const AdminDashboardScreen()
+            : const LoginScreen(admin: true),
         settings,
       );
     }
     if (!const {
-      AppRoutes.splash, AppRoutes.onboarding, AppRoutes.login,
-      AppRoutes.adminLogin, AppRoutes.register,
-    }.contains(settings.name) && session.getCurrentPractitioner() == null) {
+          AppRoutes.splash,
+          AppRoutes.onboarding,
+          AppRoutes.login,
+          AppRoutes.adminLogin,
+          AppRoutes.register,
+        }.contains(settings.name) &&
+        session.getCurrentPractitioner() == null) {
       return _fadeRoute(const LoginScreen(), settings);
     }
     switch (settings.name) {
@@ -105,6 +111,7 @@ abstract final class AppRouter {
       reverseTransitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (_, animation, secondaryAnimation) => page,
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        if (MediaQuery.disableAnimationsOf(context)) return child;
         return FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
           child: child,
@@ -131,6 +138,7 @@ abstract final class AppRouter {
               CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
             );
 
+        if (MediaQuery.disableAnimationsOf(context)) return child;
         return FadeTransition(
           opacity: animation,
           child: SlideTransition(position: offsetAnimation, child: child),
