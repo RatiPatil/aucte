@@ -1,7 +1,7 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'core/config/local_firebase.dart';
 import 'core/services/shared_preferences_service.dart';
 
 Future<void> main() async {
@@ -10,7 +10,7 @@ Future<void> main() async {
   await SharedPreferencesService.instance.initialize();
 
   try {
-    await Firebase.initializeApp();
+    await LocalFirebase.initialize();
   } catch (e) {
     debugPrint('Firebase initialization warning: $e');
   }

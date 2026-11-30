@@ -25,6 +25,31 @@ The Android build reads the project ID from `android/app/google-services.json`. 
 4. Place the matching Firebase Android configuration for `in.gov.ayush.aucte` in `android/app/google-services.json`. Rebuild Android after running `flutter pub get`.
 5. Create a dedicated email/password user in Firebase Authentication for the first super admin. From a privileged workstation, run `gcloud auth application-default login` using an account authorized to manage Firebase Authentication in the new project. Then run `node functions/provision-admin.js NEW_PROJECT_ID ADMIN_EMAIL`. Sign in from the Super Admin login screen. There is no public super-admin registration.
 
+### Test the approval flow locally without billing
+
+Use Node.js 22, Java 21, Firebase CLI, and an Android phone or emulator. Use sample data. This debug mode uses the isolated demo project `demo-aucte` and the local Auth, Firestore, and Functions emulators. It does not need a Firebase Android configuration file.
+
+In PowerShell from the repository root:
+
+```powershell
+npm --prefix .\functions install
+firebase emulators:start --project demo-aucte --only "auth,firestore,functions"
+```
+
+Keep that window running. Open the [Auth Emulator UI](http://127.0.0.1:4000/auth) and add a user with an email and password. In a second PowerShell window, in the repository root, run:
+
+```powershell
+$env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"
+node .\functions\provision-admin.js demo-aucte "YOUR_TEST_ADMIN_EMAIL"
+Remove-Item Env:\FIREBASE_AUTH_EMULATOR_HOST
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:5001 tcp:5001
+flutter pub get
+flutter run --dart-define=AUCTE_FIREBASE_EMULATOR=true
+```
+
+Use the email you created in the emulator. If PowerShell cannot locate `adb`, use `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"` in place of `adb`, adjusting the path for a custom SDK location. If multiple Android devices are attached, select the same device for `adb -s DEVICE_ID reverse` and `flutter run -d DEVICE_ID`. Emulator data lasts for the running session by default. The hosted build continues to use the configured Firebase project.
+
 ### Exercise the approval workflow
 
 1. Register a hospital or clinic using sample registration and contact details.

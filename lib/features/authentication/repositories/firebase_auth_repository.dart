@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../core/config/local_firebase.dart';
 import '../../../core/constants/storage_keys.dart';
 import '../../../core/services/shared_preferences_service.dart';
 import '../models/practitioner_model.dart';
@@ -20,10 +20,10 @@ class FirebaseAuthRepository {
   PractitionerModel? getCurrentPractitioner() => _practitioner;
 
   FirebaseAuth get auth {
-    if (Firebase.apps.isEmpty) {
+    if (!LocalFirebase.configured) {
       throw StateError('This Android build needs its Firebase configuration.');
     }
-    return FirebaseAuth.instance;
+    return FirebaseAuth.instanceFor(app: LocalFirebase.app);
   }
 
   Future<Map<String, dynamic>> call(String operation, Map<String, dynamic> data) async {
@@ -31,9 +31,8 @@ class FirebaseAuthRepository {
     if (user == null) throw StateError('Sign in to continue.');
     final token = await user.getIdToken();
     if (token == null) throw StateError('Sign in again to continue.');
-    final project = Firebase.app().options.projectId;
     final response = await http.post(
-      Uri.https('asia-south1-$project.cloudfunctions.net', '/$operation'),
+      LocalFirebase.functionUri(operation),
       headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       body: jsonEncode({'data': data}),
     ).timeout(const Duration(seconds: 130));
@@ -62,7 +61,7 @@ class FirebaseAuthRepository {
   }
 
   Future<void> restore() async {
-    if (Firebase.apps.isEmpty) return;
+    if (!LocalFirebase.configured) return;
     final user = await auth.authStateChanges().first;
     if (user == null) return;
     try {
@@ -94,7 +93,7 @@ class FirebaseAuthRepository {
           email: user.email!, mobile: '', practitionerId: user.uid,
           ayushSystem: 'Ayurveda', institution: info['organization'] as String,
           provider: 'hospital', createdAt: user.metadata.creationTime ?? DateTime.now(),
-        ), project: Firebase.app().options.projectId);
+        ), project: LocalFirebase.app.options.projectId);
         return;
       default:
         throw StateError('Submit your hospital or clinic registration first.');
@@ -140,7 +139,7 @@ class FirebaseAuthRepository {
     await _storage.setBool(StorageKeys.isLoggedIn, false);
     await _storage.remove(StorageKeys.currentPractitioner);
     await _storage.remove(StorageKeys.authProject);
-    if (Firebase.apps.isNotEmpty) await auth.signOut();
+    if (LocalFirebase.configured) await auth.signOut();
   }
 
   static String errorMessage(Object error) {
