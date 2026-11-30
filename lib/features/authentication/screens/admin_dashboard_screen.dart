@@ -34,7 +34,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   _AdminPage _page = _AdminPage.dashboard;
   Map<String, dynamic>? _overview;
   String _filter = 'ALL';
-  String _query = '';
+  final _searchController = TextEditingController();
   String? _error;
   bool _busy = false;
   static const _statuses = {
@@ -58,6 +58,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     if (_busy) return;
     setState(() {
@@ -71,7 +77,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         do {
           final result = await _repo.call('listRegistrations', {
             'status': _filter,
-            if (after != null) 'after': after,
+            'after': ?after,
           });
           if (!mounted) return;
           rows.addAll(
@@ -101,7 +107,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     if (_busy || page == _page) return;
     setState(() {
       _page = page;
-      _query = '';
+      _searchController.clear();
       _requests.clear();
       _filter = switch (page) {
         _AdminPage.approved => 'APPROVED',
@@ -335,8 +341,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       return [
         TextField(
           key: ValueKey(_page),
-          onChanged: (term) =>
-              setState(() => _query = term.trim().toLowerCase()),
+          controller: _searchController,
+          onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
             labelText: 'Search name, email or registration number',
@@ -378,7 +384,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   (field) => (row[field] ?? '')
                       .toString()
                       .toLowerCase()
-                      .contains(_query),
+                      .contains(_searchController.text.trim().toLowerCase()),
                 ),
           ),
         ),
