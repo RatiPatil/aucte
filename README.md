@@ -36,19 +36,19 @@ npm --prefix .\functions install
 firebase emulators:start --project demo-aucte --only "auth,firestore,functions"
 ```
 
-Keep that window running. Open the [Auth Emulator UI](http://127.0.0.1:4000/auth) and add a user with an email and password. In a second PowerShell window, in the repository root, run:
+Keep that window running. In a second PowerShell window in the repository root, create the two test accounts and connect the phone:
 
 ```powershell
-$env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"
-node .\functions\provision-admin.js demo-aucte "YOUR_TEST_ADMIN_EMAIL"
-Remove-Item Env:\FIREBASE_AUTH_EMULATOR_HOST
+node .\functions\seed-demo.js
 adb reverse tcp:9099 tcp:9099
 adb reverse tcp:5001 tcp:5001
 flutter pub get
 flutter run --dart-define=AUCTE_FIREBASE_EMULATOR=true
 ```
 
-Use the email you created in the emulator. If PowerShell cannot locate `adb`, use `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"` in place of `adb`, adjusting the path for a custom SDK location. If multiple Android devices are attached, select the same device for `adb -s DEVICE_ID reverse` and `flutter run -d DEVICE_ID`. Emulator data lasts for the running session by default. The hosted build continues to use the configured Firebase project.
+Use **Use approved test clinic account** on the hospital login screen or **Use test Super Admin account** on the admin login screen. Both buttons use the regular Firebase email/password and approval flow. Use a different email and registration number to test a new pending registration. Run the seed command after a fresh emulator start to recreate the test accounts.
+
+If PowerShell cannot locate `adb`, use `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"` in place of `adb`. If multiple devices are connected, select the same device for `adb -s DEVICE_ID reverse` and `flutter run -d DEVICE_ID`. The hosted build continues to use the configured Firebase project.
 
 ### Exercise the approval workflow
 

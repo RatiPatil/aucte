@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/config/local_firebase.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../shared/widgets/aucte_logo.dart';
 import '../repositories/firebase_auth_repository.dart';
@@ -33,14 +34,21 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await FirebaseAuthRepository.instance.login(_email.text, _password.text, admin: widget.admin);
+      await FirebaseAuthRepository.instance.login(
+        _email.text,
+        _password.text,
+        admin: widget.admin,
+      );
       if (mounted) {
         Navigator.pushNamedAndRemoveUntil(
-          context, widget.admin ? AppRoutes.adminDashboard : AppRoutes.dashboard, (_) => false,
+          context,
+          widget.admin ? AppRoutes.adminDashboard : AppRoutes.dashboard,
+          (_) => false,
         );
       }
     } catch (error) {
-      if (mounted) setState(() => _error = FirebaseAuthRepository.errorMessage(error));
+      if (mounted)
+        setState(() => _error = FirebaseAuthRepository.errorMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -62,40 +70,98 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   const Center(child: AucteLogo(size: 68)),
                   const SizedBox(height: 24),
-                  Text(widget.admin ? 'Super Admin Login' : 'Hospital / Clinic Login',
-                    style: Theme.of(context).textTheme.headlineSmall, textAlign: TextAlign.center),
+                  Text(
+                    widget.admin
+                        ? 'Super Admin Login'
+                        : 'Hospital / Clinic Login',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                    textAlign: TextAlign.center,
+                  ),
                   const SizedBox(height: 20),
                   TextFormField(
-                    controller: _email, enabled: !_busy,
+                    controller: _email,
+                    enabled: !_busy,
                     keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(labelText: 'Registered email'),
-                    validator: (value) => value!.trim().isEmpty ? 'Enter your registered email.' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Registered email',
+                    ),
+                    validator: (value) => value!.trim().isEmpty
+                        ? 'Enter your registered email.'
+                        : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
-                    controller: _password, enabled: !_busy, obscureText: true,
+                    controller: _password,
+                    enabled: !_busy,
+                    obscureText: true,
                     autofillHints: const [AutofillHints.password],
                     decoration: const InputDecoration(labelText: 'Password'),
-                    validator: (value) => value!.isEmpty ? 'Enter your password.' : null,
+                    validator: (value) =>
+                        value!.isEmpty ? 'Enter your password.' : null,
                     onFieldSubmitted: (_) => _login(),
                   ),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                     ),
                   const SizedBox(height: 20),
-                  FilledButton(onPressed: _busy ? null : _login,
-                    child: Text(_busy ? 'Checking account…' : 'Sign in')),
+                  FilledButton(
+                    onPressed: _busy ? null : _login,
+                    child: Text(_busy ? 'Checking account…' : 'Sign in'),
+                  ),
+                  if (LocalFirebase.enabled)
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              _email.text = widget.admin
+                                  ? LocalFirebase.testAdminEmail
+                                  : LocalFirebase.testHospitalEmail;
+                              _password.text = LocalFirebase.testPassword;
+                              _login();
+                            },
+                      child: Text(
+                        widget.admin
+                            ? 'Use test Super Admin account'
+                            : 'Use approved test clinic account',
+                      ),
+                    ),
                   if (widget.admin)
-                    TextButton(onPressed: _busy ? null : () => Navigator.pushReplacementNamed(context, AppRoutes.login),
-                      child: const Text('Hospital / Clinic Login'))
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.pushReplacementNamed(
+                              context,
+                              AppRoutes.login,
+                            ),
+                      child: const Text('Hospital / Clinic Login'),
+                    )
                   else ...[
-                    TextButton(onPressed: _busy ? null : () => Navigator.pushNamed(context, AppRoutes.register),
-                      child: const Text('Register a Hospital / Clinic')),
-                    OutlinedButton(onPressed: _busy ? null : () => Navigator.pushNamed(context, AppRoutes.adminLogin),
-                      child: const Text('Super Admin Login')),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.register,
+                            ),
+                      child: const Text('Register a Hospital / Clinic'),
+                    ),
+                    OutlinedButton(
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.adminLogin,
+                            ),
+                      child: const Text('Super Admin Login'),
+                    ),
                   ],
                 ],
               ),

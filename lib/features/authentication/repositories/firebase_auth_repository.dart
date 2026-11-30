@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -21,38 +22,62 @@ class FirebaseAuthRepository {
 
   FirebaseAuth get auth {
     if (!LocalFirebase.configured) {
-      throw StateError('This Android build needs its Firebase configuration.');
+      throw StateError(
+        LocalFirebase.enabled
+            ? 'The local Firebase connection could not initialize. Restart the app after checking the emulator.'
+            : 'This Android build needs its Firebase configuration.',
+      );
     }
     return FirebaseAuth.instanceFor(app: LocalFirebase.app);
   }
 
-  Future<Map<String, dynamic>> call(String operation, Map<String, dynamic> data) async {
+  Future<Map<String, dynamic>> call(
+    String operation,
+    Map<String, dynamic> data,
+  ) async {
     final user = auth.currentUser;
     if (user == null) throw StateError('Sign in to continue.');
-    final token = await user.getIdToken();
+    final token = await user.getIdToken().timeout(const Duration(seconds: 15));
     if (token == null) throw StateError('Sign in again to continue.');
-    final response = await http.post(
-      LocalFirebase.functionUri(operation),
-      headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
-      body: jsonEncode({'data': data}),
-    ).timeout(const Duration(seconds: 130));
+    final response = await http
+        .post(
+          LocalFirebase.functionUri(operation),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'data': data}),
+        )
+        .timeout(Duration(seconds: LocalFirebase.enabled ? 20 : 130));
     final Object? decoded;
     try {
       decoded = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
-      throw StateError('The registration service is unavailable. Contact the administrator.');
+      throw StateError(
+        'The registration service is unavailable. Contact the administrator.',
+      );
     }
-    if (decoded is! Map<String, dynamic>) throw StateError('Invalid response from the registration service.');
+    if (decoded is! Map<String, dynamic>)
+      throw StateError('Invalid response from the registration service.');
     final error = decoded['error'];
-    if (error is Map) throw StateError(error['message']?.toString() ?? 'The request failed.');
+    if (error is Map)
+      throw StateError(error['message']?.toString() ?? 'The request failed.');
     final result = decoded['result'];
-    if (result is! Map<String, dynamic>) throw StateError('Invalid response from the registration service.');
+    if (result is! Map<String, dynamic>)
+      throw StateError('Invalid response from the registration service.');
     return result;
   }
 
-  Future<void> login(String email, String password, {required bool admin}) async {
+  Future<void> login(
+    String email,
+    String password, {
+    required bool admin,
+  }) async {
     try {
-      await auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+      await auth.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
       await _authorize(admin: admin);
     } catch (_) {
       await logout();
@@ -74,40 +99,66 @@ class FirebaseAuthRepository {
   Future<void> _authorize({bool? admin}) async {
     final info = await call('registrationSession', {});
     if (info['role'] == 'superAdmin') {
-      if (admin == false) throw StateError('Use the Super Admin login for this account.');
+      if (admin == false)
+        throw StateError('Use the Super Admin login for this account.');
       isSuperAdmin = true;
       return;
     }
-    if (admin == true) throw StateError('This account does not have Super Admin access.');
+    if (admin == true)
+      throw StateError('This account does not have Super Admin access.');
     switch (info['status']) {
       case 'PENDING':
-        throw StateError('Your registration request is under review. Please wait for Super Admin approval.');
+        throw StateError(
+          'Your registration request is under review. Please wait for Super Admin approval.',
+        );
       case 'REJECTED':
-        throw StateError('Your registration request has been rejected. Please contact the administrator.');
+        throw StateError(
+          'Your registration request has been rejected. Please contact the administrator.',
+        );
       case 'SUSPENDED':
-        throw StateError('Your hospital account is suspended. Please contact the administrator.');
+        throw StateError(
+          'Your hospital account is suspended. Please contact the administrator.',
+        );
       case 'APPROVED':
         final user = auth.currentUser!;
-        await _persist(PractitionerModel(
-          id: user.uid, fullName: info['name'] as String,
-          email: user.email!, mobile: '', practitionerId: user.uid,
-          ayushSystem: 'Ayurveda', institution: info['organization'] as String,
-          provider: 'hospital', createdAt: user.metadata.creationTime ?? DateTime.now(),
-        ), project: LocalFirebase.app.options.projectId);
+        await _persist(
+          PractitionerModel(
+            id: user.uid,
+            fullName: info['name'] as String,
+            email: user.email!,
+            mobile: '',
+            practitionerId: user.uid,
+            ayushSystem: 'Ayurveda',
+            institution: info['organization'] as String,
+            provider: 'hospital',
+            createdAt: user.metadata.creationTime ?? DateTime.now(),
+          ),
+          project: LocalFirebase.app.options.projectId,
+        );
         return;
       default:
         throw StateError('Submit your hospital or clinic registration first.');
     }
   }
 
-  Future<void> register(String email, String password, Map<String, dynamic> data) async {
+  Future<void> register(
+    String email,
+    String password,
+    Map<String, dynamic> data,
+  ) async {
     try {
       try {
-        await auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+        await auth.createUserWithEmailAndPassword(
+          email: email.trim(),
+          password: password,
+        );
       } on FirebaseAuthException catch (error) {
         if (error.code != 'email-already-in-use') rethrow;
         // A previously interrupted submission can resume with the same credentials.
-        await auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+        await auth.signInWithEmailAndPassword(
+          email: email.trim(),
+          password: password,
+        );
       }
       await call('submitRegistration', data);
     } finally {
@@ -116,19 +167,33 @@ class FirebaseAuthRepository {
   }
 
   // Retains the existing synthetic test fixture.
-  Future<void> startDemoSession() => _persist(PractitionerModel(
-    id: demoPractitionerId, fullName: 'Dr. AUCTE Demo', email: 'demo@aucte.example',
-    mobile: '', practitionerId: demoPractitionerId, ayushSystem: 'Ayurveda',
-    institution: 'AUCTE Demonstration', provider: 'local', createdAt: DateTime.now(),
-  ));
+  Future<void> startDemoSession() => _persist(
+    PractitionerModel(
+      id: demoPractitionerId,
+      fullName: 'Dr. AUCTE Demo',
+      email: 'demo@aucte.example',
+      mobile: '',
+      practitionerId: demoPractitionerId,
+      ayushSystem: 'Ayurveda',
+      institution: 'AUCTE Demonstration',
+      provider: 'local',
+      createdAt: DateTime.now(),
+    ),
+  );
 
-  Future<void> _persist(PractitionerModel practitioner, {String? project}) async {
+  Future<void> _persist(
+    PractitionerModel practitioner, {
+    String? project,
+  }) async {
     if (project == null) {
       await _storage.remove(StorageKeys.authProject);
     } else {
       await _storage.setString(StorageKeys.authProject, project);
     }
-    await _storage.setString(StorageKeys.currentPractitioner, practitioner.toJson());
+    await _storage.setString(
+      StorageKeys.currentPractitioner,
+      practitioner.toJson(),
+    );
     await _storage.setBool(StorageKeys.isLoggedIn, true);
     _practitioner = practitioner;
   }
@@ -144,8 +209,20 @@ class FirebaseAuthRepository {
 
   static String errorMessage(Object error) {
     if (error is StateError) return error.message;
+    if (error is TimeoutException ||
+        error is http.ClientException ||
+        (error is FirebaseAuthException &&
+            error.code == 'network-request-failed')) {
+      return LocalFirebase.enabled
+          ? 'Cannot reach local Firebase. Keep the emulators running and check ADB reverse for ports 9099 and 5001.'
+          : 'Cannot reach Firebase. Check your internet connection and retry.';
+    }
     if (error is FirebaseAuthException) {
-      if (['invalid-credential', 'wrong-password', 'user-not-found'].contains(error.code)) {
+      if ([
+        'invalid-credential',
+        'wrong-password',
+        'user-not-found',
+      ].contains(error.code)) {
         return 'Incorrect email or password.';
       }
       return error.message ?? 'Authentication failed.';
