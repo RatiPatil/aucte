@@ -4,7 +4,6 @@ import '../../../core/config/local_firebase.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/constants/storage_keys.dart';
 import '../../../core/services/shared_preferences_service.dart';
-import '../../../shared/widgets/aucte_logo.dart';
 import '../repositories/firebase_auth_repository.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -110,26 +109,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _loginWithGoogle() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final signedIn = await FirebaseAuthRepository.instance.loginWithGoogle();
-      if (mounted && signedIn) {
-        Navigator.pushNamedAndRemoveUntil(context, AppRoutes.dashboard, (_) => false);
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() => _error = FirebaseAuthRepository.errorMessage(error));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final form = Center(
@@ -144,7 +123,16 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 const Align(
                   alignment: Alignment.centerLeft,
-                  child: AucteLogo(size: 56),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xff09625c),
+                      borderRadius: BorderRadius.all(Radius.circular(14)),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Icon(Icons.health_and_safety, color: Colors.white, size: 32),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 const Text(
@@ -162,7 +150,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text(
                   widget.admin
                       ? 'Super Admin Login'
-                      : 'Hospital / Clinic Login',
+                      : LocalFirebase.authOnly ? 'Sign in to AUCTE' : 'Hospital / Clinic Login',
                   style: Theme.of(context).textTheme.headlineSmall,
                   textAlign: TextAlign.left,
                 ),
@@ -283,13 +271,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               Navigator.pushNamed(context, AppRoutes.register),
                     child: const Text('Create an account'),
                   ),
-                  if (LocalFirebase.authOnly)
-                    OutlinedButton.icon(
-                      onPressed: _busy ? null : _loginWithGoogle,
-                      icon: const Icon(Icons.account_circle_outlined),
-                      label: const Text('Continue with Google'),
-                    )
-                  else
+                  if (!LocalFirebase.authOnly)
                     OutlinedButton(
                     onPressed: _busy
                         ? null

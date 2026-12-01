@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#09625C"
+        android:pathData="M10,0H38Q48,0 48,10V38Q48,48 38,48H10Q0,48 0,38V10Q0,0 10,0Z" />
+    <!-- Google Material Icons health_and_safety, Apache-2.0. -->
+    <group android:scaleX="1.45" android:scaleY="1.45"
+        android:translateX="6.6" android:translateY="6.6">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M12,2L4,5V11.09C4,16.14 7.41,20.85 12,22C16.59,20.85 20,16.14 20,11.09V5L12,2ZM16,13H13V16H11V13H8V11H11V8H13V11H16V13Z" />
+    </group>
+</vector>

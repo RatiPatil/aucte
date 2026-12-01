@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../core/config/local_firebase.dart';
@@ -17,7 +16,6 @@ class FirebaseAuthRepository {
 
   final _storage = SharedPreferencesService.instance;
   PractitionerModel? _practitioner;
-  final _google = GoogleSignIn();
   bool isSuperAdmin = false;
 
   PractitionerModel? getCurrentPractitioner() => _practitioner;
@@ -94,28 +92,6 @@ class FirebaseAuthRepository {
         password: password,
       ).timeout(const Duration(seconds: 20));
       await _authorize(admin: admin);
-    } catch (_) {
-      await logout();
-      rethrow;
-    }
-  }
-
-  Future<bool> loginWithGoogle() async {
-    if (!LocalFirebase.authOnly) {
-      throw StateError('Google sign-in is unavailable in this build.');
-    }
-    try {
-      final account = await _google.signIn();
-      if (account == null) return false;
-      final tokens = await account.authentication;
-      if (tokens.idToken == null) {
-        throw StateError('Google sign-in configuration is incomplete.');
-      }
-      await auth.signInWithCredential(
-        GoogleAuthProvider.credential(idToken: tokens.idToken),
-      ).timeout(const Duration(seconds: 20));
-      await _authorize(admin: false);
-      return true;
     } catch (_) {
       await logout();
       rethrow;
@@ -300,9 +276,6 @@ class FirebaseAuthRepository {
     await _storage.remove(StorageKeys.currentPractitioner);
     await _storage.remove(StorageKeys.authProject);
     if (LocalFirebase.configured) await auth.signOut();
-    if (LocalFirebase.authOnly && _google.currentUser != null) {
-      await _google.signOut();
-    }
   }
 
   static String errorMessage(Object error) {
