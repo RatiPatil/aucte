@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -14,10 +15,14 @@ abstract final class EncounterPdfService {
   static Future<Uint8List> build(
     FhirBundleModel bundle, {
     EncounterModel? encounter,
-  }) {
+  }) async {
+    final font = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/Inter-Regular.ttf'),
+    );
     final document = pw.Document(
       title: 'AUCTE Clinical Encounter Summary',
       author: 'AUCTE',
+      theme: pw.ThemeData.withFont(base: font, bold: font),
     );
     final patient = bundle.patient;
     final practitioner = bundle.practitioner;
@@ -79,45 +84,82 @@ abstract final class EncounterPdfService {
             ),
           ),
           pw.SizedBox(height: 8),
-          _field('Encounter ID', bundle.encounter.id),
-          _field('Encounter date', _date(visitDate.toLocal())),
-          _field('Status', bundle.encounter.status),
-          _section('Patient'),
-          _field('Full name', patient.name),
-          _field('Patient ID', patient.id),
-          _field('Date of birth', _date(patient.birthDate)),
-          _field('Gender', patient.gender),
-          _section('Practitioner'),
-          _field('Name', practitioner.name),
-          if (practitioner.institution.trim().isNotEmpty)
-            _field('Institution', practitioner.institution),
+          _section('Patient and encounter'),
+          _details([
+            ['Patient name', patient.name, 'Patient ID', patient.id],
+            [
+              'Date of birth',
+              _date(patient.birthDate),
+              'Gender',
+              patient.gender,
+            ],
+            [
+              'Encounter ID',
+              bundle.encounter.id,
+              'Date',
+              _date(visitDate.toLocal()),
+            ],
+            [
+              'Practitioner',
+              practitioner.name,
+              'Status',
+              bundle.encounter.status,
+            ],
+            if (practitioner.institution.trim().isNotEmpty)
+              ['Institution', practitioner.institution, '', ''],
+          ]),
           _section('Clinical findings'),
-          ..._paragraphs('Chief complaint', complaint),
-          ..._paragraphs('Clinical notes', notes),
+          _table(
+            headers: ['Finding', 'Details'],
+            rows: [
+              ..._noteRows('Chief complaint', complaint),
+              ..._noteRows('Clinical notes', notes),
+            ],
+            widths: const {0: pw.FlexColumnWidth(1), 1: pw.FlexColumnWidth(3)},
+          ),
           _section('Diagnoses and codes'),
+          _table(
+            headers: [
+              'Diagnosis',
+              'NAMASTE',
+              'ICD-11 TM2',
+              'ICD-11 biomedicine',
+            ],
+            rows: [
+              if (bundle.conditions.isEmpty)
+                ['No diagnoses recorded', '', '', ''],
+              for (final condition in bundle.conditions)
+                [
+                  condition.term.namasteTerm,
+                  _value(condition.term.namasteCode),
+                  _value(condition.term.tm2Code),
+                  _value(condition.term.biomedicineCode),
+                ],
+            ],
+            widths: const {
+              0: pw.FlexColumnWidth(1.65),
+              1: pw.FlexColumnWidth(1),
+              2: pw.FlexColumnWidth(1),
+              3: pw.FlexColumnWidth(1.1),
+            },
+          ),
           if (bundle.conditions.any((condition) => condition.term.isDemo))
-            pw.Text(
-              'Includes demonstration terminology codes.',
-              style: const pw.TextStyle(color: _muted, fontSize: 9),
-            ),
-          if (bundle.conditions.isEmpty) pw.Text('No diagnoses recorded.'),
-          for (final condition in bundle.conditions) ...[
-            pw.SizedBox(height: 8),
-            pw.Text(
-              condition.term.namasteTerm,
-              style: pw.TextStyle(
-                color: _ink,
-                fontWeight: pw.FontWeight.bold,
-                fontSize: 11,
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 5),
+              child: pw.Text(
+                'Includes demonstration terminology codes.',
+                style: const pw.TextStyle(color: _muted, fontSize: 9),
               ),
             ),
-            _field('NAMASTE', condition.term.namasteCode),
-            _field('ICD-11 TM2', condition.term.tm2Code),
-            _field('ICD-11 biomedicine', condition.term.biomedicineCode),
-          ],
           _section('Record information'),
-          _field('FHIR bundle ID', bundle.id),
-          _field('Recorded consent', bundle.consent?.status ?? 'Not recorded'),
+          _details([
+            [
+              'FHIR bundle ID',
+              bundle.id,
+              'Recorded consent',
+              bundle.consent?.status ?? 'Not recorded',
+            ],
+          ]),
         ],
       ),
     );
@@ -139,45 +181,81 @@ abstract final class EncounterPdfService {
     ),
   );
 
-  static pw.Widget _field(String label, String value) => pw.Padding(
-    padding: const pw.EdgeInsets.symmetric(vertical: 2),
-    child: pw.RichText(
-      text: pw.TextSpan(
-        style: const pw.TextStyle(color: _ink, fontSize: 10),
-        children: [
-          pw.TextSpan(
-            text: '$label: ',
-            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-          ),
-          pw.TextSpan(text: value.trim().isEmpty ? 'Not recorded' : value),
-        ],
-      ),
+  static String fileName(FhirBundleModel bundle) {
+    final name = _filenamePart(bundle.patient.name, 'Patient', 28);
+    final patientId = _filenamePart(bundle.patient.id, 'Unknown-ID', 16);
+    final encounterId = _filenamePart(bundle.encounter.id, 'Encounter', 16);
+    return 'AUCTE-$name-$patientId-$encounterId.pdf';
+  }
+
+  static String _filenamePart(String value, String fallback, int maxLength) {
+    final safe = value
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '-')
+        .replaceAll(RegExp(r'\s+'), '-')
+        .replaceAll(RegExp(r'[. -]+$|^[. -]+'), '');
+    if (safe.isEmpty) return fallback;
+    return String.fromCharCodes(safe.runes.take(maxLength));
+  }
+
+  static String _value(String value) =>
+      value.trim().isEmpty ? 'Not recorded' : value;
+
+  static pw.Widget _details(List<List<String>> rows) => _table(
+    headers: ['Field', 'Value', 'Field', 'Value'],
+    rows: rows.map((row) {
+      return [
+        row[0],
+        _value(row[1]),
+        row[2],
+        if (row[2].isEmpty) '' else _value(row[3]),
+      ];
+    }).toList(),
+    widths: const {
+      0: pw.FlexColumnWidth(1),
+      1: pw.FlexColumnWidth(1.6),
+      2: pw.FlexColumnWidth(1),
+      3: pw.FlexColumnWidth(1.6),
+    },
+  );
+
+  static pw.Widget _table({
+    required List<String> headers,
+    required List<List<String>> rows,
+    required Map<int, pw.TableColumnWidth> widths,
+  }) => pw.TableHelper.fromTextArray(
+    headers: headers,
+    data: rows,
+    headerAlignment: pw.Alignment.centerLeft,
+    cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+    headerDecoration: const pw.BoxDecoration(color: _teal),
+    oddRowDecoration: const pw.BoxDecoration(
+      color: PdfColor.fromInt(0xfff1f8f6),
+    ),
+    headerStyle: pw.TextStyle(
+      color: PdfColors.white,
+      fontSize: 9,
+      fontWeight: pw.FontWeight.bold,
+    ),
+    cellStyle: const pw.TextStyle(color: _ink, fontSize: 9),
+    columnWidths: widths,
+    border: pw.TableBorder.all(
+      color: const PdfColor.fromInt(0xffcbded9),
+      width: 0.5,
     ),
   );
 
-  static Iterable<pw.Widget> _paragraphs(String label, String value) sync* {
-    if (value.trim().isEmpty) {
-      yield _field(label, 'Not recorded');
+  static Iterable<List<String>> _noteRows(String label, String value) sync* {
+    final text = value.trim();
+    if (text.isEmpty) {
+      yield [label, 'Not recorded'];
       return;
     }
-    yield pw.Text(
-      label,
-      style: pw.TextStyle(
-        color: _ink,
-        fontSize: 10,
-        fontWeight: pw.FontWeight.bold,
-      ),
-    );
-    // Keep long notes paginatable even if entered as a single paragraph.
-    final words = value.trim().split(RegExp(r'\s+'));
-    for (var offset = 0; offset < words.length; offset += 75) {
-      yield pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 4),
-        child: pw.Text(
-          words.skip(offset).take(75).join(' '),
-          style: const pw.TextStyle(color: _ink, fontSize: 10),
-        ),
-      );
+    final words = text.split(RegExp(r'\s+'));
+    for (var offset = 0; offset < words.length; offset += 65) {
+      yield [
+        if (offset == 0) label else '$label (continued)',
+        words.skip(offset).take(65).join(' '),
+      ];
     }
   }
 }

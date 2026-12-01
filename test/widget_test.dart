@@ -129,7 +129,7 @@ void main() {
       expect(bundles.single.consent?.category.coding.single.code, '59284-0');
       expect(
         picker.savedName,
-        'AUCTE-Encounter-${bundles.single.encounter.id}.pdf',
+        'AUCTE-Encounter-Regression-Patient-${patient.id}-${bundles.single.encounter.id}.pdf',
       );
       expect(ascii.decode(picker.savedBytes!.take(5).toList()), '%PDF-');
     },

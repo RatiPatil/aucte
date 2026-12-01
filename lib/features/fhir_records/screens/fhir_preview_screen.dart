@@ -247,8 +247,7 @@ class _FhirPreviewScreenState extends State<FhirPreviewScreen>
         encounter: encounter,
       );
       if (!mounted) return;
-      final id = bundle.encounter.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-      final name = 'AUCTE-Encounter-$id.pdf';
+      final name = EncounterPdfService.fileName(bundle);
       if (share) {
         await Share.shareXFiles(
           [XFile.fromData(bytes, mimeType: 'application/pdf')],

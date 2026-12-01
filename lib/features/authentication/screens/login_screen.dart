@@ -113,6 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final form = Center(
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
@@ -121,27 +122,8 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color(0xff09625c),
-                      borderRadius: BorderRadius.all(Radius.circular(14)),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Icon(Icons.health_and_safety, color: Colors.white, size: 32),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'AUCTE',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 2,
-                  ),
-                ),
+                const Center(child: _LoginBrand()),
+                const SizedBox(height: 4),
                 if (MediaQuery.sizeOf(context).width < 820) ...[
                   const SizedBox(height: 16),
                   const _ClinicalVisual(height: 132),
@@ -150,15 +132,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text(
                   widget.admin
                       ? 'Super Admin Login'
-                      : LocalFirebase.authOnly ? 'Sign in to AUCTE' : 'Hospital / Clinic Login',
+                      : LocalFirebase.authOnly
+                      ? 'Sign in to AUCTE'
+                      : 'Hospital / Clinic Login',
                   style: Theme.of(context).textTheme.headlineSmall,
-                  textAlign: TextAlign.left,
+                  textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),
                 TextFormField(
                   controller: _email,
                   enabled: !_busy,
                   keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.email],
                   decoration: const InputDecoration(
                     labelText: 'Registered email',
@@ -171,6 +156,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   controller: _password,
                   enabled: !_busy,
                   obscureText: !_visible,
+                  textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.password],
                   decoration: InputDecoration(
                     labelText: 'Password',
@@ -273,14 +259,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   if (!LocalFirebase.authOnly)
                     OutlinedButton(
-                    onPressed: _busy
-                        ? null
-                        : () => Navigator.pushNamed(
-                            context,
-                            AppRoutes.adminLogin,
-                          ),
-                    child: const Text('Super Admin Login'),
-                  ),
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.adminLogin,
+                            ),
+                      child: const Text('Super Admin Login'),
+                    ),
                 ],
               ],
             ),
@@ -315,11 +301,56 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: child,
                 ),
               ),
-              child: content,
+              child: AutofillGroup(child: content),
             );
           },
         ),
       ),
+    );
+  }
+}
+
+class _LoginBrand extends StatelessWidget {
+  const _LoginBrand();
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: reduceMotion ? 1.0 : 0.82, end: 1.0),
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 550),
+          curve: Curves.easeOutBack,
+          builder: (context, scale, child) =>
+              Transform.scale(scale: scale, child: child),
+          child: const DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(0xff09625c),
+              borderRadius: BorderRadius.all(Radius.circular(20)),
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(15),
+              child: Icon(
+                Icons.health_and_safety,
+                color: Colors.white,
+                size: 36,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'AUCTE',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: 2,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -405,12 +436,20 @@ class _ClinicalVisual extends StatelessWidget {
               const Positioned(
                 left: 14,
                 bottom: 10,
-                child: Icon(Icons.hub_outlined, color: Color(0xff277b85), size: 42),
+                child: Icon(
+                  Icons.hub_outlined,
+                  color: Color(0xff277b85),
+                  size: 42,
+                ),
               ),
               const Positioned(
                 right: 14,
                 top: 10,
-                child: Icon(Icons.eco_rounded, color: Color(0xff217453), size: 42),
+                child: Icon(
+                  Icons.eco_rounded,
+                  color: Color(0xff217453),
+                  size: 42,
+                ),
               ),
               Transform.rotate(
                 angle: -0.12,
