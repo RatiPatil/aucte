@@ -42,23 +42,25 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _resetPassword() async {
-    if (_validateEmail(_email.text) != null) {
-      setState(
-        () => _error = 'Enter your registered email to reset your password.',
-      );
-      return;
-    }
+    final resetEmail = await showDialog<String>(
+      context: context,
+      builder: (_) => _PasswordResetDialog(
+        initialEmail: _email.text,
+        validateEmail: _validateEmail,
+      ),
+    );
+    if (!mounted || resetEmail == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await FirebaseAuthRepository.instance.resetPassword(_email.text);
+      await FirebaseAuthRepository.instance.resetPassword(resetEmail);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'If the account exists, a password reset link has been requested.',
+              'If this email belongs to an account, check your inbox and spam folder for a reset link.',
             ),
           ),
         );
@@ -132,6 +134,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     letterSpacing: 2,
                   ),
                 ),
+                if (MediaQuery.sizeOf(context).width < 820) ...[
+                  const SizedBox(height: 16),
+                  const _ClinicalVisual(height: 132),
+                ],
                 const SizedBox(height: 24),
                 Text(
                   widget.admin
@@ -293,8 +299,13 @@ class _LoginScreenState extends State<LoginScreen> {
               duration: reduce
                   ? Duration.zero
                   : const Duration(milliseconds: 330),
-              builder: (context, value, child) =>
-                  Opacity(opacity: value, child: child),
+              builder: (context, value, child) => Opacity(
+                opacity: value,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - value) * 12),
+                  child: child,
+                ),
+              ),
               child: content,
             );
           },
@@ -358,7 +369,9 @@ class _ClinicalBrand extends StatelessWidget {
 }
 
 class _ClinicalVisual extends StatelessWidget {
-  const _ClinicalVisual();
+  const _ClinicalVisual({this.height = 270});
+
+  final double height;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -366,10 +379,64 @@ class _ClinicalVisual extends StatelessWidget {
     child: Image.asset(
       'assets/images/clinical-sign-in.webp',
       width: double.infinity,
-      height: 270,
+      height: height,
+      errorBuilder: (_, _, _) => SizedBox(height: height),
       fit: BoxFit.cover,
       alignment: const Alignment(0, -0.35),
       excludeFromSemantics: true,
     ),
+  );
+}
+
+class _PasswordResetDialog extends StatefulWidget {
+  const _PasswordResetDialog({
+    required this.initialEmail,
+    required this.validateEmail,
+  });
+
+  final String initialEmail;
+  final FormFieldValidator<String> validateEmail;
+
+  @override
+  State<_PasswordResetDialog> createState() => _PasswordResetDialogState();
+}
+
+class _PasswordResetDialogState extends State<_PasswordResetDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _email = TextEditingController(text: widget.initialEmail);
+
+  void _submit() {
+    if (_form.currentState!.validate()) {
+      Navigator.pop(context, _email.text.trim());
+    }
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Reset password'),
+    content: Form(
+      key: _form,
+      child: TextFormField(
+        controller: _email,
+        autofocus: true,
+        keyboardType: TextInputType.emailAddress,
+        decoration: const InputDecoration(labelText: 'Account email'),
+        validator: widget.validateEmail,
+        onFieldSubmitted: (_) => _submit(),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('Send reset link')),
+    ],
   );
 }
