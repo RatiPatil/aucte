@@ -15,6 +15,8 @@ import '../../features/settings/screens/settings_screen.dart';
 import '../../features/shell/screens/main_shell_screen.dart';
 import '../../features/splash/screens/splash_screen.dart';
 import '../../features/terminology/screens/terminology_search_screen.dart';
+import '../../features/authentication/screens/clinic_signup_screen.dart';
+import '../config/local_firebase.dart';
 import 'app_routes.dart';
 
 abstract final class AppRouter {
@@ -23,7 +25,7 @@ abstract final class AppRouter {
     if (settings.name == AppRoutes.adminDashboard) {
       return _fadeRoute(
         session.isSuperAdmin
-            ? const AdminDashboardScreen()
+            ? (LocalFirebase.authOnly ? const _AdminAccountScreen() : const AdminDashboardScreen())
             : const LoginScreen(admin: true),
         settings,
       );
@@ -52,7 +54,10 @@ abstract final class AppRouter {
         return _fadeRoute(const LoginScreen(admin: true), settings);
 
       case AppRoutes.register:
-        return _slideRoute(const RegistrationScreen(), settings);
+        return _slideRoute(
+          LocalFirebase.authOnly ? const ClinicSignupScreen() : const RegistrationScreen(),
+          settings,
+        );
 
       case AppRoutes.dashboard:
         return _fadeRoute(const MainShellScreen(initialIndex: 0), settings);
@@ -144,6 +149,40 @@ abstract final class AppRouter {
           child: SlideTransition(position: offsetAnimation, child: child),
         );
       },
+    );
+  }
+}
+
+class _AdminAccountScreen extends StatelessWidget {
+  const _AdminAccountScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final session = FirebaseAuthRepository.instance;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Super Admin')),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.admin_panel_settings_outlined, size: 48),
+            const SizedBox(height: 16),
+            Text(session.auth.currentUser?.email ?? ''),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () async {
+                await session.logout();
+                if (!context.mounted) return;
+                Navigator.pushNamedAndRemoveUntil(
+                  context, AppRoutes.adminLogin, (_) => false,
+                );
+              },
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign out'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

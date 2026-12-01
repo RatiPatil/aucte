@@ -90,7 +90,7 @@ class FirebaseAuthRepository {
       await auth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
-      );
+      ).timeout(const Duration(seconds: 20));
       await _authorize(admin: admin);
     } catch (_) {
       await logout();
@@ -110,7 +110,32 @@ class FirebaseAuthRepository {
   }
 
   Future<void> _authorize({bool? admin}) async {
-    final info = await call('registrationSession', {});
+    final user = auth.currentUser;
+    if (user == null) throw StateError('Sign in to continue.');
+    final Map<String, dynamic> info;
+    if (!LocalFirebase.authOnly) {
+      info = await call('registrationSession', {});
+    } else {
+      final token = await user.getIdTokenResult(true).timeout(
+        const Duration(seconds: 20),
+      );
+      if (token.claims?['superAdmin'] == true) {
+        info = {'role': 'superAdmin'};
+      } else {
+        if (admin == true) {
+          throw StateError('This account does not have Super Admin access.');
+        }
+        if (token.claims?['hospital'] != true) {
+          throw StateError('Your account is awaiting clinic access. Contact your administrator.');
+        }
+        info = {
+          'role': 'hospital',
+          'status': 'APPROVED',
+          'name': user.displayName ?? user.email!,
+          'organization': '',
+        };
+      }
+    }
     if (info['role'] == 'superAdmin') {
       if (admin == false) {
         throw StateError('Use the Super Admin login for this account.');
@@ -156,6 +181,33 @@ class FirebaseAuthRepository {
         return;
       default:
         throw StateError('Submit your hospital or clinic registration first.');
+    }
+  }
+
+  Future<bool> createClinicAccount(
+    String displayName,
+    String email,
+    String password,
+  ) async {
+    try {
+      final credential = await auth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      ).timeout(const Duration(seconds: 20));
+      final user = credential.user!;
+      await user.updateDisplayName(displayName.trim()).timeout(
+        const Duration(seconds: 15),
+      );
+      try {
+        await user.sendEmailVerification().timeout(const Duration(seconds: 15));
+        return true;
+      } on FirebaseAuthException {
+        return false;
+      } on TimeoutException {
+        return false;
+      }
+    } finally {
+      if (LocalFirebase.configured) await logout();
     }
   }
 

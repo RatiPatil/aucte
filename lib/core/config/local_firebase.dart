@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 abstract final class LocalFirebase {
   static const enabled =
       kDebugMode && bool.fromEnvironment('AUCTE_FIREBASE_EMULATOR');
+  static const authOnly =
+      !enabled && bool.fromEnvironment('AUCTE_FIREBASE_AUTH_ONLY');
   static const testAdminEmail = 'admin@aucte.test';
   static const testHospitalEmail = 'clinic@aucte.test';
   static const testPassword = 'AucteDemo2026!';
@@ -45,6 +47,9 @@ abstract final class LocalFirebase {
   static Uri functionUri(String operation) {
     if (enabled) {
       return Uri.http('$_host:5001', '/$_projectId/asia-south1/$operation');
+    }
+    if (authOnly) {
+      throw StateError('This build uses Firebase Authentication for clinic access.');
     }
     final project = app.options.projectId;
     return Uri.https('asia-south1-$project.cloudfunctions.net', '/$operation');
