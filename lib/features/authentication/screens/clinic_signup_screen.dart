@@ -39,15 +39,24 @@ class _ClinicSignupScreenState extends State<ClinicSignupScreen> {
         _password.text,
       );
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.pop(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(sent
-              ? 'Verify your email, then ask your administrator to grant clinic access.'
-              : 'Account created. Ask your administrator to grant clinic access.'),
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Account created'),
+          content: Text(
+            '${_email.text.trim()} is awaiting clinic access. '
+            'Ask your administrator to grant access to this email.'
+            '${sent ? ' Check your inbox for the verification link.' : ''}',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Back to sign in'),
+            ),
+          ],
         ),
       );
+      if (mounted) Navigator.pop(context);
     } catch (error) {
       if (mounted) {
         setState(() => _error = FirebaseAuthRepository.errorMessage(error));

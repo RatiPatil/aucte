@@ -374,16 +374,61 @@ class _ClinicalVisual extends StatelessWidget {
   final double height;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(24),
-    child: Image.asset(
-      'assets/images/clinical-sign-in.webp',
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Container(
       width: double.infinity,
       height: height,
-      errorBuilder: (_, _, _) => SizedBox(height: height),
-      fit: BoxFit.cover,
-      alignment: const Alignment(0, -0.35),
-      excludeFromSemantics: true,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xffd4f5eb), Color(0xffa6dce7)],
+        ),
+      ),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const SizedBox(width: 222, height: 112),
+              const Positioned(
+                left: 14,
+                bottom: 10,
+                child: Icon(Icons.hub_outlined, color: Color(0xff277b85), size: 42),
+              ),
+              const Positioned(
+                right: 14,
+                top: 10,
+                child: Icon(Icons.eco_rounded, color: Color(0xff217453), size: 42),
+              ),
+              Transform.rotate(
+                angle: -0.12,
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x33236566),
+                        blurRadius: 14,
+                        offset: Offset(4, 8),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.medical_information_rounded,
+                    color: Color(0xff09625c),
+                    size: 48,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }
