@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -43,7 +42,8 @@ class _AddPatientScreenState extends State<AddPatientScreen> {
   bool _isSaving = false;
   bool _isFetchingLocation = false;
   bool _isSearchingDisease = false;
-  Timer? _debounce;
+  int _diseaseSearchVersion = 0;
+  String? _lastDiseaseInput;
   String _lastDiseaseQuery = '';
   List<String> _cachedDiseases = [];
 
@@ -61,7 +61,7 @@ class _AddPatientScreenState extends State<AddPatientScreen> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _diseaseSearchVersion++;
     _firstNameController.dispose();
     _middleNameController.dispose();
     _surnameController.dispose();
@@ -79,40 +79,49 @@ class _AddPatientScreenState extends State<AddPatientScreen> {
     super.dispose();
   }
 
-  Future<Iterable<String>> _searchDiseases(TextEditingValue textEditingValue) async {
+  Future<Iterable<String>> _searchDiseases(
+    TextEditingValue textEditingValue,
+  ) async {
+    if (textEditingValue.text == _lastDiseaseInput) return const [];
+    _lastDiseaseInput = textEditingValue.text;
     final query = textEditingValue.text.trim();
-    if (query.length < 2) return const Iterable<String>.empty();
-    if (query == _lastDiseaseQuery) return _cachedDiseases;
-
-    final completer = Completer<Iterable<String>>();
-    
-    if (_debounce?.isActive ?? false) _debounce!.cancel();
-    
-    _debounce = Timer(const Duration(milliseconds: 400), () async {
-      _lastDiseaseQuery = query;
-      setState(() => _isSearchingDisease = true);
-      try {
-        final response = await http.get(Uri.parse('https://clinicaltables.nlm.nih.gov/api/conditions/v3/search?terms=$query&df=term&maxList=10'));
-        if (response.statusCode == 200) {
-          final data = json.decode(response.body);
-          if (data is List && data.length >= 4) {
-            final items = data[3] as List;
-            _cachedDiseases = items.map((e) => (e as List)[0].toString()).toList();
-            completer.complete(_cachedDiseases);
-          } else {
-             completer.complete([]);
-          }
-        } else {
-          completer.complete([]);
-        }
-      } catch (e) {
-        completer.complete([]);
-      } finally {
-        if (mounted) setState(() => _isSearchingDisease = false);
+    final version = ++_diseaseSearchVersion;
+    if (query.length < 2 || query == _lastDiseaseQuery) {
+      if (_isSearchingDisease) setState(() => _isSearchingDisease = false);
+      return query.length < 2 ? const [] : _cachedDiseases;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted || version != _diseaseSearchVersion) return const [];
+    setState(() => _isSearchingDisease = true);
+    try {
+      final uri = Uri.https(
+        'clinicaltables.nlm.nih.gov',
+        '/api/conditions/v3/search',
+        {'terms': query, 'df': 'primary_name', 'maxList': '10'},
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 6));
+      if (!mounted || version != _diseaseSearchVersion ||
+          response.statusCode != 200) {
+        return const [];
       }
-    });
-
-    return completer.future;
+      final data = json.decode(response.body);
+      if (data is! List || data.length < 4 || data[3] is! List) return const [];
+      _cachedDiseases = (data[3] as List)
+          .whereType<List>()
+          .where((row) => row.isNotEmpty)
+          .map((row) => row.first.toString().trim())
+          .where((term) => term.isNotEmpty)
+          .toSet()
+          .toList();
+      _lastDiseaseQuery = query;
+      return _cachedDiseases;
+    } catch (_) {
+      return const [];
+    } finally {
+      if (mounted && version == _diseaseSearchVersion) {
+        setState(() => _isSearchingDisease = false);
+      }
+    }
   }
 
   Future<void> _fetchPincodeData(String pincode) async {
@@ -460,18 +469,16 @@ class _AddPatientScreenState extends State<AddPatientScreen> {
                 // Disease Name
                 Autocomplete<String>(
                   optionsBuilder: _searchDiseases,
+                  optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
                   onSelected: (String selection) {
                     _diseaseController.text = selection;
                   },
                   fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
-                    // Sync controller so validation works
-                    textEditingController.addListener(() {
-                      _diseaseController.text = textEditingController.text;
-                    });
-                    
                     return TextFormField(
                       controller: textEditingController,
                       focusNode: focusNode,
+                      onChanged: (text) => _diseaseController.text = text,
+                      onFieldSubmitted: (_) => onFieldSubmitted(),
                       decoration: InputDecoration(
                         labelText: 'Disease Name *',
                         hintText: 'e.g. Diabetes (Type 2 letters to search)',

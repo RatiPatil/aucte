@@ -39,11 +39,15 @@ class _EncounterScreenState extends State<EncounterScreen> {
 
   bool _consentGranted = false;
   bool _isLoading = true;
+  bool _initialized = false;
+  bool _saving = false;
+  String? _loadError;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_patients.isEmpty) {
+    if (!_initialized) {
+      _initialized = true;
       final args = ModalRoute.of(context)?.settings.arguments;
       if (args is PatientModel) {
         _selectedPatient = args;
@@ -62,22 +66,32 @@ class _EncounterScreenState extends State<EncounterScreen> {
   }
 
   Future<void> _loadData() async {
-    final patientsList = await LocalPatientRepository.instance.getPatients();
-    final termsList = await LocalTerminologyRepository.instance.getAllTerms();
-
-    if (mounted) {
+    try {
+      final patientsList = await LocalPatientRepository.instance.getPatients();
+      final termsList = await LocalTerminologyRepository.instance.getAllTerms();
+      if (!mounted) return;
+      final byId = {for (final patient in patientsList) patient.id: patient};
+      final requested = _selectedPatient;
+      if (requested != null) byId.putIfAbsent(requested.id, () => requested);
       setState(() {
-        _patients = patientsList;
+        _patients = byId.values.toList();
         _availableTerms = termsList;
-        if (_selectedPatient == null && patientsList.isNotEmpty) {
-          _selectedPatient = patientsList.first;
-        }
+        _selectedPatient = requested == null
+            ? _patients.firstOrNull
+            : byId[requested.id];
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = 'Could not load the encounter. Please try again.';
         _isLoading = false;
       });
     }
   }
 
   Future<void> _saveEncounterAndNavigate() async {
+    if (_saving) return;
     final patient = _selectedPatient;
     final practitioner = LocalAuthRepository.instance.getCurrentPractitioner();
 
@@ -91,80 +105,93 @@ class _EncounterScreenState extends State<EncounterScreen> {
       return;
     }
 
-    final consentId = _consentGranted
-        ? 'auc-consent-${DateTime.now().microsecondsSinceEpoch}'
-        : null;
-    final encounter = EncounterModel(
-      id: '',
-      patientId: patient.id,
-      practitionerId: practitioner?.id ?? 'DEMO-PRACT-001',
-      encounterDate: DateTime.now(),
-      chiefComplaint: _chiefComplaintController.text.trim().isNotEmpty
-          ? _chiefComplaintController.text.trim()
-          : 'General Clinical Evaluation',
-      clinicalNotes: _clinicalNotesController.text.trim(),
-      diagnoses: _selectedDiagnoses,
-      consentId: consentId,
-      status: 'completed',
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    );
+    setState(() => _saving = true);
+    try {
+      final consentId = _consentGranted
+          ? 'auc-consent-${DateTime.now().microsecondsSinceEpoch}'
+          : null;
+      final encounter = EncounterModel(
+        id: '',
+        patientId: patient.id,
+        practitionerId: practitioner?.id ?? 'DEMO-PRACT-001',
+        encounterDate: DateTime.now(),
+        chiefComplaint: _chiefComplaintController.text.trim().isNotEmpty
+            ? _chiefComplaintController.text.trim()
+            : 'General Clinical Evaluation',
+        clinicalNotes: _clinicalNotesController.text.trim(),
+        diagnoses: _selectedDiagnoses,
+        consentId: consentId,
+        status: 'completed',
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      );
 
-    final savedEncounter = await LocalEncounterRepository.instance
-        .createEncounter(encounter);
+      final savedEncounter = await LocalEncounterRepository.instance
+          .createEncounter(encounter);
 
-    final consent = consentId != null
-        ? ConsentModel(
-            id: consentId,
-            patientId: patient.id,
-            encounterId: savedEncounter.id,
-            practitionerId: practitioner?.id ?? 'DEMO-PRACT-001',
-            purpose:
-                'Clinical documentation, dual coding & FHIR record generation',
-            status: 'granted',
-            grantedAt: DateTime.now(),
-            version: '1.0',
-            createdAt: DateTime.now(),
-          )
-        : null;
+      final consent = consentId != null
+          ? ConsentModel(
+              id: consentId,
+              patientId: patient.id,
+              encounterId: savedEncounter.id,
+              practitionerId: practitioner?.id ?? 'DEMO-PRACT-001',
+              purpose:
+                  'Clinical documentation, dual coding & FHIR record generation',
+              status: 'granted',
+              grantedAt: DateTime.now(),
+              version: '1.0',
+              createdAt: DateTime.now(),
+            )
+          : null;
 
-    final pract =
-        practitioner ??
-        PractitionerModel(
-          id: 'DEMO-PRACT-001',
-          fullName: 'Dr. AYUSH Specialist',
-          email: 'doctor@ayush.gov.in',
-          mobile: '9876543210',
-          practitionerId: 'AYU-1001',
-          ayushSystem: 'Ayurveda',
-          institution: 'All India Institute of Ayurveda',
-          password: '',
-          createdAt: DateTime(2026, 1, 1),
-        );
+      final pract =
+          practitioner ??
+          PractitionerModel(
+            id: 'DEMO-PRACT-001',
+            fullName: 'Dr. AYUSH Specialist',
+            email: 'doctor@ayush.gov.in',
+            mobile: '9876543210',
+            practitionerId: 'AYU-1001',
+            ayushSystem: 'Ayurveda',
+            institution: 'All India Institute of Ayurveda',
+            password: '',
+            createdAt: DateTime(2026, 1, 1),
+          );
 
-    final fhirBundle = FHIRBuilderService.buildTypedBundle(
-      patient: patient,
-      practitioner: pract,
-      encounter: savedEncounter,
-      consent: consent,
-    );
+      final fhirBundle = FHIRBuilderService.buildTypedBundle(
+        patient: patient,
+        practitioner: pract,
+        encounter: savedEncounter,
+        consent: consent,
+      );
 
-    // Save FHIR Bundle in local repository
-    await LocalFhirRecordRepository.instance.saveBundle(fhirBundle);
+      // Save FHIR Bundle in local repository
+      await LocalFhirRecordRepository.instance.saveBundle(fhirBundle);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    Navigator.pushNamed(
-      context,
-      AppRoutes.fhirPreview,
-      arguments: {
-        'bundle': fhirBundle,
-        'encounter': savedEncounter,
-        'patient': patient,
-        'fhirJson': fhirBundle.toFormattedJson(),
-        'title': 'FHIR Bundle: ${patient.fullName}',
-      },
-    );
+      await Navigator.pushNamed(
+        context,
+        AppRoutes.fhirPreview,
+        arguments: {
+          'bundle': fhirBundle,
+          'encounter': savedEncounter,
+          'offerPdfSave': true,
+          'patient': patient,
+          'fhirJson': fhirBundle.toFormattedJson(),
+          'title': 'FHIR Bundle: ${patient.fullName}',
+        },
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not complete the encounter. Please try again.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -194,6 +221,25 @@ class _EncounterScreenState extends State<EncounterScreen> {
         child: _isLoading
             ? const Center(
                 child: CircularProgressIndicator(color: AppColors.primary),
+              )
+            : _loadError != null
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError!),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _loadError = null;
+                          _isLoading = true;
+                        });
+                        _loadData();
+                      },
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
               )
             : Stepper(
                 type: StepperType.vertical,
@@ -227,7 +273,7 @@ class _EncounterScreenState extends State<EncounterScreen> {
                       children: [
                         Expanded(
                           child: ElevatedButton(
-                            onPressed: details.onStepContinue,
+                            onPressed: _saving ? null : details.onStepContinue,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
                               foregroundColor: AppColors.white,
@@ -277,8 +323,8 @@ class _EncounterScreenState extends State<EncounterScreen> {
                     content: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        DropdownButtonFormField<PatientModel>(
-                          initialValue: _selectedPatient,
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedPatient?.id,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Patient',
@@ -286,7 +332,7 @@ class _EncounterScreenState extends State<EncounterScreen> {
                           ),
                           items: _patients.map((p) {
                             return DropdownMenuItem(
-                              value: p,
+                              value: p.id,
                               child: Text(
                                 '${p.fullName} (${p.gender}, ${p.age}y)',
                                 overflow: TextOverflow.ellipsis,
@@ -295,7 +341,9 @@ class _EncounterScreenState extends State<EncounterScreen> {
                           }).toList(),
                           onChanged: (val) {
                             setState(() {
-                              _selectedPatient = val;
+                              _selectedPatient = _patients
+                                  .where((p) => p.id == val)
+                                  .firstOrNull;
                             });
                           },
                         ),
