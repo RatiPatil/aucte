@@ -110,6 +110,26 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _loginWithGoogle() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final signedIn = await FirebaseAuthRepository.instance.loginWithGoogle();
+      if (mounted && signedIn) {
+        Navigator.pushNamedAndRemoveUntil(context, AppRoutes.dashboard, (_) => false);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = FirebaseAuthRepository.errorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final form = Center(
@@ -261,9 +281,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? null
                         : () =>
                               Navigator.pushNamed(context, AppRoutes.register),
-                    child: const Text('Register a Hospital / Clinic'),
+                    child: const Text('Create an account'),
                   ),
-                  OutlinedButton(
+                  if (LocalFirebase.authOnly)
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _loginWithGoogle,
+                      icon: const Icon(Icons.account_circle_outlined),
+                      label: const Text('Continue with Google'),
+                    )
+                  else
+                    OutlinedButton(
                     onPressed: _busy
                         ? null
                         : () => Navigator.pushNamed(

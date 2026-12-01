@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../features/authentication/screens/login_screen.dart';
 import '../../features/authentication/screens/registration_screen.dart';
@@ -23,10 +22,15 @@ import 'app_routes.dart';
 abstract final class AppRouter {
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final session = FirebaseAuthRepository.instance;
+    if (LocalFirebase.authOnly &&
+        (settings.name == AppRoutes.adminLogin ||
+            settings.name == AppRoutes.adminDashboard)) {
+      return _fadeRoute(const LoginScreen(), settings);
+    }
     if (settings.name == AppRoutes.adminDashboard) {
       return _fadeRoute(
         session.isSuperAdmin
-            ? (LocalFirebase.authOnly ? const _AdminAccountScreen() : const AdminDashboardScreen())
+            ? (const AdminDashboardScreen())
             : const LoginScreen(admin: true),
         settings,
       );
@@ -150,58 +154,6 @@ abstract final class AppRouter {
           child: SlideTransition(position: offsetAnimation, child: child),
         );
       },
-    );
-  }
-}
-
-class _AdminAccountScreen extends StatelessWidget {
-  const _AdminAccountScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    final session = FirebaseAuthRepository.instance;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Super Admin')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Text(session.auth.currentUser?.email ?? ''),
-          const SizedBox(height: 24),
-          Text('Clinic registration', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          const Text(
-            'Find newly registered accounts under Users in Firebase Authentication. '
-            'An administrator assigns the hospital role using the role provisioning script.',
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () async {
-              final project = LocalFirebase.app.options.projectId;
-              await Clipboard.setData(ClipboardData(
-                text: 'https://console.firebase.google.com/project/$project/authentication/users',
-              ));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Firebase Users link copied.')),
-              );
-            },
-            icon: const Icon(Icons.copy_outlined),
-            label: const Text('Copy Firebase Users link'),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () async {
-              await session.logout();
-              if (!context.mounted) return;
-              Navigator.pushNamedAndRemoveUntil(
-                context, AppRoutes.adminLogin, (_) => false,
-              );
-            },
-            icon: const Icon(Icons.logout),
-            label: const Text('Sign out'),
-          ),
-        ],
-      ),
     );
   }
 }

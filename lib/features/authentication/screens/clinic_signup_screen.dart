@@ -44,9 +44,9 @@ class _ClinicSignupScreenState extends State<ClinicSignupScreen> {
         builder: (dialogContext) => AlertDialog(
           title: const Text('Account created'),
           content: Text(
-            '${_email.text.trim()} is awaiting clinic access. '
-            'Ask your administrator to grant access to this email.'
-            '${sent ? ' Check your inbox for the verification link.' : ''}',
+            sent
+                ? 'Check your inbox and spam for the verification link for ${_email.text.trim()}. Then sign in.'
+                : 'Your account was created, but the verification link could not be sent. Try signing in to resend it.',
           ),
           actions: [
             FilledButton(
