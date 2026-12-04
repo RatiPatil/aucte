@@ -11,16 +11,59 @@ flutter pub get
 flutter run
 ```
 
-Complete onboarding and choose **Continue with sample data** on the sign-in screen. Search, mapping, encounter entry, and FHIR preview work offline. Google is the only account sign-in method. The sample-data entry stays available offline. Firebase is used for Authentication. Patient records, encounters, and terminology use the app’s local repositories or the configured demo API.
+## Hospital and Super Admin access
 
-## Connect your Firebase project for Google login
+AUCTE uses email/password sign-in. A hospital or clinic submits an application with organization details and authorized-person credentials. The Firebase Authentication identity can submit the application, and the server requires approved status before opening the clinical workspace. Registration requests live in Firestore. The existing patient and encounter data remains on-device.
 
-1. In the new Firebase project, register an Android app with package `in.gov.ayush.aucte`.
-2. Run `cd android` and then `./gradlew signingReport` (Windows: `gradlew.bat signingReport`) after the first Flutter Android build creates the wrapper. Add the SHA-1 and SHA-256 fingerprints for the certificate that signs the installed build. Repeat for the release certificate if you distribute a release build.
-3. In Firebase Authentication, enable **Google** under **Sign-in method** and select a support email. Download the updated `google-services.json` from the Android app's Firebase settings so it includes the OAuth client. See [Firebase’s Android Google sign-in guide](https://firebase.google.com/docs/auth/android/google-signin).
-4. Save the file as `android/app/google-services.json` and rebuild the app. That path is ignored by Git. Open **Sign in with Google** to verify the account picker, dashboard, and sign-out. Ensure the account appears in the new Firebase project's Authentication users list.
+### Present the sign-in and administration workflow
 
-The Android app can build and open its sample-data mode before the Firebase file is added.
+- The clinic and Super Admin accounts use separate sign-in pages. Remember my email saves only the address on the device. Firebase Authentication handles credentials and password reset. In emulator mode, reset links appear in the Firebase CLI output.
+- Super Admin uses the navigation rail or mobile drawer to open the dashboard, registration queue, approved and rejected accounts, user directory, reports, review activity and settings. Counts are queried from Firestore, and decisions are recorded with reviewer ID and time. Super Admin can suspend or restore a clinic. Only the privileged provisioning script grants Super Admin access.
+- Applicants may attach up to three PDFs of 600 KB each. Files are optional so the previous document-free flow remains available. File bytes are stored in private Firestore child documents. Administrators can download them from the request details. Direct client reads are denied by Firestore rules. The collection-group audit index is required for the hosted activity view.
+- For a presentation, use the seeded local accounts and synthetic terminology and patients. Register a second clinic, show Pending, approve it, then create an encounter using `Jvara` and generate the consented FHIR R4 Bundle. For a second example, reject a different clinic and show its decision reason at login.
+
+### Connect a fresh Firebase project
+
+The Android build reads the project ID from `android/app/google-services.json`. Replace any old local copy with the file from your new Firebase project. The file is ignored by Git. Use the new project's **Project ID** from Firebase Project settings in place of `NEW_PROJECT_ID` below.
+
+1. Enable Email/Password in Authentication and disable Google. Create the default Cloud Firestore database in production mode. Cloud Functions deployment requires the Blaze plan. Use the dedicated AUCTE project because the supplied deny-by-default rules close direct client access to Firestore.
+2. The Cloud Functions runtime service account needs appropriate Firebase Authentication and Firestore IAM access. Restrict administrator permissions and keep service-account credentials outside this repository.
+3. Install Node.js 22 and the Firebase CLI. Run `npm --prefix functions install`, then `firebase deploy --project NEW_PROJECT_ID --only functions,firestore:rules,firestore:indexes`.
+4. Place the matching Firebase Android configuration for `in.gov.ayush.aucte` in `android/app/google-services.json`. Rebuild Android after running `flutter pub get`.
+5. Create a dedicated email/password user in Firebase Authentication for the first super admin. From a privileged workstation, run `gcloud auth application-default login` using an account authorized to manage Firebase Authentication in the new project. Then run `node functions/provision-admin.js NEW_PROJECT_ID ADMIN_EMAIL`. Sign in from the Super Admin login screen. There is no public super-admin registration.
+
+### Test the approval flow locally without billing
+
+Use Node.js 22, Java 21, Firebase CLI, and an Android phone or emulator. Use sample data. This debug mode uses the isolated demo project `demo-aucte` and the local Auth, Firestore, and Functions emulators. It does not need a Firebase Android configuration file.
+
+In PowerShell from the repository root:
+
+```powershell
+npm --prefix .\functions install
+firebase emulators:start --project demo-aucte --only "auth,firestore,functions"
+```
+
+Keep that window running. In a second PowerShell window in the repository root, create the two test accounts and connect the phone:
+
+```powershell
+node .\functions\seed-demo.js
+adb reverse tcp:9099 tcp:9099
+adb reverse tcp:5001 tcp:5001
+flutter pub get
+flutter run --dart-define=AUCTE_FIREBASE_EMULATOR=true
+```
+
+Use **Use approved test clinic account** on the hospital login screen or **Use test Super Admin account** on the admin login screen. Both buttons use the regular Firebase email/password and approval flow. Use a different email and registration number to test a new pending registration. Run the seed command after a fresh emulator start to recreate the test accounts.
+
+If PowerShell cannot locate `adb`, use `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"` in place of `adb`. If multiple devices are connected, select the same device for `adb -s DEVICE_ID reverse` and `flutter run -d DEVICE_ID`. The hosted build continues to use the configured Firebase project.
+
+### Exercise the approval workflow
+
+1. Register a hospital or clinic using sample registration and contact details.
+2. Sign in as the applicant and confirm that the pending message appears. A registration number and both email addresses are checked atomically against other submissions. An interrupted submission can be retried with the same email and password.
+3. Sign in as Super Admin. Open the request and review the submitted organization and authorized-person details. Approve or reject the request. Rejections and suspensions require a reason.
+4. Sign in again as the applicant and confirm the clinical dashboard opens. Suspend the account and confirm that the next login is refused. Restore it to reenable new sessions.
+5. For the SIH terminology demonstration, use an approved account and a sample patient. Search `Jvara`, select a sample diagnosis, grant consent, generate the FHIR Bundle, and upload it to the configured demo API.
 
 ## Run the terminology service
 

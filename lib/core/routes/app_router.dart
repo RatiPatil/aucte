@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../features/authentication/screens/login_screen.dart';
+import '../../features/authentication/screens/registration_screen.dart';
+import '../../features/authentication/screens/admin_dashboard_screen.dart';
+import '../../features/authentication/repositories/firebase_auth_repository.dart';
 import '../../features/consent/screens/consent_screen.dart';
 import '../../features/encounters/screens/encounter_screen.dart';
 import '../../features/fhir_records/screens/fhir_preview_screen.dart';
@@ -12,10 +15,36 @@ import '../../features/settings/screens/settings_screen.dart';
 import '../../features/shell/screens/main_shell_screen.dart';
 import '../../features/splash/screens/splash_screen.dart';
 import '../../features/terminology/screens/terminology_search_screen.dart';
+import '../../features/authentication/screens/clinic_signup_screen.dart';
+import '../config/local_firebase.dart';
 import 'app_routes.dart';
 
 abstract final class AppRouter {
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
+    final session = FirebaseAuthRepository.instance;
+    if (LocalFirebase.authOnly &&
+        (settings.name == AppRoutes.adminLogin ||
+            settings.name == AppRoutes.adminDashboard)) {
+      return _fadeRoute(const LoginScreen(), settings);
+    }
+    if (settings.name == AppRoutes.adminDashboard) {
+      return _fadeRoute(
+        session.isSuperAdmin
+            ? (const AdminDashboardScreen())
+            : const LoginScreen(admin: true),
+        settings,
+      );
+    }
+    if (!const {
+          AppRoutes.splash,
+          AppRoutes.onboarding,
+          AppRoutes.login,
+          AppRoutes.adminLogin,
+          AppRoutes.register,
+        }.contains(settings.name) &&
+        session.getCurrentPractitioner() == null) {
+      return _fadeRoute(const LoginScreen(), settings);
+    }
     switch (settings.name) {
       case AppRoutes.splash:
         return _fadeRoute(const SplashScreen(), settings);
@@ -26,8 +55,14 @@ abstract final class AppRouter {
       case AppRoutes.login:
         return _fadeRoute(const LoginScreen(), settings);
 
+      case AppRoutes.adminLogin:
+        return _fadeRoute(const LoginScreen(admin: true), settings);
+
       case AppRoutes.register:
-        return _fadeRoute(const LoginScreen(), settings);
+        return _slideRoute(
+          LocalFirebase.authOnly ? const ClinicSignupScreen() : const RegistrationScreen(),
+          settings,
+        );
 
       case AppRoutes.dashboard:
         return _fadeRoute(const MainShellScreen(initialIndex: 0), settings);
@@ -86,6 +121,7 @@ abstract final class AppRouter {
       reverseTransitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (_, animation, secondaryAnimation) => page,
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        if (MediaQuery.disableAnimationsOf(context)) return child;
         return FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
           child: child,
@@ -112,6 +148,7 @@ abstract final class AppRouter {
               CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
             );
 
+        if (MediaQuery.disableAnimationsOf(context)) return child;
         return FadeTransition(
           opacity: animation,
           child: SlideTransition(position: offsetAnimation, child: child),

@@ -3,6 +3,8 @@ abstract final class AppRoutes {
   static const String onboarding = '/onboarding';
   static const String login = '/login';
   static const String register = '/register';
+  static const String adminLogin = '/admin/login';
+  static const String adminDashboard = '/admin';
   static const String dashboard = '/dashboard';
 
   static const String patients = '/patients';

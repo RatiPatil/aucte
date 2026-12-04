@@ -33,8 +33,14 @@ class _SplashScreenState extends State<SplashScreen> {
     final onboardingCompleted =
         _storage.getBool(StorageKeys.onboardingCompleted) ?? false;
 
-    final loggedIn =
-        FirebaseAuthRepository.instance.getCurrentPractitioner() != null;
+    final session = FirebaseAuthRepository.instance;
+    await session.restore();
+    if (!mounted) return;
+    final loggedIn = session.getCurrentPractitioner() != null;
+    if (session.isSuperAdmin) {
+      Navigator.pushReplacementNamed(context, AppRoutes.adminDashboard);
+      return;
+    }
 
     if (!onboardingCompleted) {
       Navigator.pushReplacementNamed(context, AppRoutes.onboarding);

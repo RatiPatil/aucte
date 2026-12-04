@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/services/demo_api.dart';
@@ -9,12 +11,14 @@ import '../../authentication/models/practitioner_model.dart';
 import '../../authentication/repositories/local_auth_repository.dart';
 import '../../consent/models/consent_model.dart';
 import '../../encounters/models/encounter_model.dart';
+import '../../encounters/repositories/local_encounter_repository.dart';
 import '../../patients/models/patient_model.dart';
 import '../../patients/repositories/local_patient_repository.dart';
 import '../../terminology/models/clinical_term_model.dart';
 import '../models/fhir_models.dart';
 import '../repositories/local_fhir_record_repository.dart';
 import '../services/fhir_builder_service.dart';
+import '../services/encounter_pdf_service.dart';
 
 class FhirPreviewScreen extends StatefulWidget {
   const FhirPreviewScreen({
@@ -48,6 +52,9 @@ class _FhirPreviewScreenState extends State<FhirPreviewScreen>
   String _screenTitle = 'FHIR R4 Preview';
   bool _isLoading = true;
   bool _uploading = false;
+  bool _resolving = false;
+  bool _exporting = false;
+  EncounterModel? _encounter;
 
   @override
   void initState() {
@@ -58,7 +65,8 @@ class _FhirPreviewScreenState extends State<FhirPreviewScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_isLoading) {
+    if (!_resolving) {
+      _resolving = true;
       _resolveArguments();
     }
   }
@@ -109,6 +117,7 @@ class _FhirPreviewScreenState extends State<FhirPreviewScreen>
       patient = args;
     }
 
+    _encounter = encounter;
     if (bundle != null) {
       _bundle = bundle;
       _jsonContent = bundle.toFormattedJson();
@@ -209,6 +218,58 @@ class _FhirPreviewScreenState extends State<FhirPreviewScreen>
       setState(() {
         _isLoading = false;
       });
+      if (args is Map && args['offerPdfSave'] == true && _bundle != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+            _exportPdf(share: false);
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> _exportPdf({required bool share}) async {
+    final bundle = _bundle;
+    if (bundle == null || _exporting) return;
+    final renderBox = context.findRenderObject();
+    final shareOrigin = renderBox is RenderBox
+        ? renderBox.localToGlobal(Offset.zero) & renderBox.size
+        : null;
+    setState(() => _exporting = true);
+    try {
+      final encounter =
+          _encounter ??
+          await LocalEncounterRepository.instance.getEncounterById(
+            bundle.encounter.id,
+          );
+      final bytes = await EncounterPdfService.build(
+        bundle,
+        encounter: encounter,
+      );
+      if (!mounted) return;
+      final name = EncounterPdfService.fileName(bundle);
+      if (share) {
+        await Share.shareXFiles(
+          [XFile.fromData(bytes, mimeType: 'application/pdf')],
+          fileNameOverrides: [name],
+          sharePositionOrigin: shareOrigin,
+        );
+      } else {
+        final saved = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save encounter PDF',
+          fileName: name,
+          type: FileType.custom,
+          allowedExtensions: ['pdf'],
+          bytes: bytes,
+        );
+        if (mounted && saved != null) _uploadMessage('Encounter PDF saved.');
+      }
+    } catch (_) {
+      if (mounted) {
+        _uploadMessage('Could not export the encounter PDF. Try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -258,6 +319,17 @@ class _FhirPreviewScreenState extends State<FhirPreviewScreen>
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
+          if (!_isLoading && _bundle != null)
+            PopupMenuButton<bool>(
+              enabled: !_exporting,
+              tooltip: 'Encounter PDF',
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              onSelected: (share) => _exportPdf(share: share),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, child: Text('Save PDF')),
+                PopupMenuItem(value: true, child: Text('Share PDF')),
+              ],
+            ),
           if (DemoApi.configured &&
               _bundle?.practitioner.id == 'DEMO-PRACT-001' &&
               (_bundle?.patient.id.startsWith('AUC-PAT-') ?? false))

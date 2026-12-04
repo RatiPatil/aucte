@@ -24,7 +24,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _loadPractitioner() {
     // Always read from FirebaseAuthRepository — it stores the real
-    // authenticated session regardless of provider (Google or email).
+    // authenticated session regardless of provider (email).
     final p = FirebaseAuthRepository.instance.getCurrentPractitioner();
     setState(() {
       _practitioner = p;
@@ -68,7 +68,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       try {
         await FirebaseAuthRepository.instance.logout();
       } catch (error) {
-        debugPrint('Google or Firebase sign-out failed: $error');
+        debugPrint('Firebase sign-out failed: $error');
       }
       if (!mounted) return;
       Navigator.pushNamedAndRemoveUntil(
@@ -92,7 +92,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final institution = p?.institution ?? '';
     final photoURL = p?.photoURL;
     final provider = p?.provider ?? 'email';
-    final isGoogleUser = provider == 'google';
+    final isHospitalUser = provider == 'hospital';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -131,7 +131,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 child: Column(
                   children: [
-                    // Profile photo — Google profile image or initials avatar
+                    // Profile photo — Profile image or initials avatar
                     _ProfileAvatar(
                       name: name,
                       photoURL: photoURL,
@@ -168,7 +168,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                         ),
-                        if (isGoogleUser) ...[
+                        if (isHospitalUser) ...[
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -189,7 +189,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Google Account',
+                                  'Hospital account',
                                   style: AppTextStyles.caption.copyWith(
                                     color: AppColors.info,
                                     fontWeight: FontWeight.bold,

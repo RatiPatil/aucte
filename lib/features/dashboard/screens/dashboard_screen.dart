@@ -50,7 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _termCount = terms.isEmpty ? 100 : terms.length;
         _fhirBundleCount = bundles.length;
         _isLoading = false;
-        _isFirebaseConnected = practitioner?.provider == 'google';
+        _isFirebaseConnected = practitioner?.provider == 'hospital';
       });
     }
   }
@@ -446,7 +446,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       _StatusRow(
                         title: 'Account sign-in',
                         statusText: _isFirebaseConnected
-                            ? 'Google account'
+                            ? 'Approved hospital account'
                             : 'Sample-data mode',
                         isGreen: _isFirebaseConnected,
                       ),
